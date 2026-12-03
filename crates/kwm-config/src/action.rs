@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use kwm_layout::{Command, Direction};
+use kwm_layout::{Command, Direction, LayoutKind};
 
 /// Something a key binding or `kwm msg action` can do.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,6 +53,21 @@ impl FromStr for Action {
             "center-focused" => layout(Command::CenterFocused),
             "focus-first" => layout(Command::FocusFirst),
             "focus-last" => layout(Command::FocusLast),
+            "promote" => layout(Command::Promote),
+            "next-layout" => layout(Command::CycleLayout(1)),
+            "previous-layout" => layout(Command::CycleLayout(-1)),
+            "set-layout" => {
+                let kind: LayoutKind = arg.ok_or("set-layout needs a layout name")?.parse()?;
+                Ok(Action::Layout(Command::SetLayout(kind)))
+            }
+            "master-count" => {
+                let delta: i32 = arg
+                    .ok_or("master-count needs a change such as +1")?
+                    .trim_start_matches('+')
+                    .parse()
+                    .map_err(|_| "master-count needs a whole number such as +1 or -1")?;
+                Ok(Action::Layout(Command::AdjustMasterCount(delta)))
+            }
             "adjust-width" => {
                 let delta: f64 = arg
                     .ok_or("adjust-width needs a value such as +0.1")?
@@ -93,6 +108,11 @@ impl fmt::Display for Action {
                 Command::CenterFocused => f.write_str("center-focused"),
                 Command::FocusFirst => f.write_str("focus-first"),
                 Command::FocusLast => f.write_str("focus-last"),
+                Command::Promote => f.write_str("promote"),
+                Command::CycleLayout(s) if *s < 0 => f.write_str("previous-layout"),
+                Command::CycleLayout(_) => f.write_str("next-layout"),
+                Command::SetLayout(k) => write!(f, "set-layout {k}"),
+                Command::AdjustMasterCount(d) => write!(f, "master-count {d:+}"),
             },
         }
     }
@@ -118,6 +138,12 @@ mod tests {
             "center-focused",
             "focus-first",
             "focus-last",
+            "promote",
+            "next-layout",
+            "previous-layout",
+            "set-layout monocle",
+            "master-count +1",
+            "master-count -1",
         ] {
             let a: Action = s.parse().unwrap();
             let again: Action = a.to_string().parse().unwrap();
@@ -130,5 +156,8 @@ mod tests {
         assert!("spawn".parse::<Action>().is_err());
         assert!("quit now".parse::<Action>().is_err());
         assert!("adjust-width lots".parse::<Action>().is_err());
+        assert!("set-layout".parse::<Action>().is_err());
+        assert!("set-layout tabs".parse::<Action>().is_err());
+        assert!("master-count 1.5".parse::<Action>().is_err());
     }
 }

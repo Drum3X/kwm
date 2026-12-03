@@ -15,6 +15,8 @@ pub struct Config {
     pub mod_key: ModKey,
     pub keyboard: Keyboard,
     pub layout: kwm_layout::Settings,
+    /// Layout a new workspace starts with.
+    pub default_layout: kwm_layout::LayoutKind,
     pub binds: Vec<Bind>,
 }
 
@@ -97,6 +99,9 @@ struct RawLayout {
     outer_gap: Option<f64>,
     preset_widths: Option<Vec<f64>>,
     default_width: Option<f64>,
+    default: Option<String>,
+    master_ratio: Option<f64>,
+    master_count: Option<usize>,
 }
 
 impl Default for Config {
@@ -172,7 +177,26 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
             .default_width
             .or(bl.default_width)
             .unwrap_or(defaults.default_width),
+        master_ratio: ul
+            .master_ratio
+            .or(bl.master_ratio)
+            .unwrap_or(defaults.master_ratio),
+        master_count: ul
+            .master_count
+            .or(bl.master_count)
+            .unwrap_or(defaults.master_count),
     };
+    let default_layout = match ul.default.or(bl.default) {
+        Some(name) => name
+            .parse()
+            .map_err(|e| Error(format!("layout.default: {e}")))?,
+        None => kwm_layout::LayoutKind::Scrolling,
+    };
+    if !(0.1..=0.9).contains(&layout.master_ratio) {
+        return Err(Error(
+            "layout: master_ratio must be between 0.1 and 0.9".into(),
+        ));
+    }
     if layout.gap < 0.0 || layout.outer_gap < 0.0 {
         return Err(Error("layout: gaps cannot be negative".into()));
     }
@@ -211,6 +235,7 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         mod_key,
         keyboard,
         layout,
+        default_layout,
         binds,
     })
 }
@@ -324,6 +349,10 @@ mod tests {
         assert!(Config::parse("[binds]\n\"Mod+Q\" = \"fly\"").is_err());
         assert!(Config::parse("[binds]\n\"Hyper+Q\" = \"quit\"").is_err());
         assert!(Config::parse("[layout]\ndefault_width = 2").is_err());
+        assert!(Config::parse("[layout]\ndefault = \"tabs\"").is_err());
+        assert!(Config::parse("[layout]\nmaster_ratio = 1.0").is_err());
+        let c = Config::parse("[layout]\ndefault = \"master\"").unwrap();
+        assert_eq!(c.default_layout, kwm_layout::LayoutKind::Master);
         assert!(Config::parse("mod_key = \"shift\"").is_err());
     }
 }

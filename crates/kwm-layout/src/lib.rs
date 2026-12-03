@@ -4,10 +4,16 @@
 //! working area. The compositor only maps windows to [`WindowId`]s and applies the result.
 
 mod geometry;
+pub mod master;
+pub mod monocle;
 pub mod scrolling;
+pub mod workspace;
 
 pub use geometry::{Rect, Width};
+pub use master::Master;
+pub use monocle::Monocle;
 pub use scrolling::Scrolling;
+pub use workspace::{LayoutKind, Workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WindowId(pub u64);
@@ -35,6 +41,14 @@ pub enum Command {
     CenterFocused,
     FocusFirst,
     FocusLast,
+    /// Master layout: moves the focused window to the front, or the second one to the front
+    /// when the focused window already is first.
+    Promote,
+    /// Master layout: changes how many windows share the master area.
+    AdjustMasterCount(i32),
+    SetLayout(LayoutKind),
+    /// Steps through the layouts in a fixed order; negative goes backwards.
+    CycleLayout(isize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +60,9 @@ pub struct Settings {
     /// Widths that [`Command::CycleWidth`] steps through, as shares of the working area.
     pub preset_widths: Vec<f64>,
     pub default_width: f64,
+    /// Share of the working area the master column takes.
+    pub master_ratio: f64,
+    pub master_count: usize,
 }
 
 impl Default for Settings {
@@ -55,6 +72,8 @@ impl Default for Settings {
             outer_gap: 8.0,
             preset_widths: vec![1.0 / 3.0, 0.5, 2.0 / 3.0],
             default_width: 0.5,
+            master_ratio: 0.55,
+            master_count: 1,
         }
     }
 }
@@ -66,6 +85,10 @@ pub struct Placement {
     pub id: WindowId,
     pub rect: Rect,
     pub visible: bool,
+}
+
+pub(crate) fn rank(order: &[WindowId]) -> impl Fn(&WindowId) -> usize + '_ {
+    move |id| order.iter().position(|w| w == id).unwrap_or(usize::MAX)
 }
 
 pub trait Layout {
@@ -81,4 +104,7 @@ pub trait Layout {
     fn apply(&mut self, cmd: Command) -> bool;
     fn arrange(&mut self, area: Rect) -> Vec<Placement>;
     fn set_settings(&mut self, settings: Settings);
+    /// Puts the windows in the order of `order` (which holds the same windows) while keeping
+    /// focus and any grouping the layout has, such as columns.
+    fn reorder(&mut self, order: &[WindowId]);
 }

@@ -127,7 +127,7 @@ Kodu ajanlar yazdığı için hiçbir değişiklik "derleniyor" diye kabul edilm
 
 Süreler takvim tahmini değil. Her aşama ancak kabul listesi tamamlanınca bitmiş sayılıyor.
 
-### Aşama 0: Hazırlık ve araştırma (2026-12-03 tamamlandı, kullanıcı onayı bekliyor)
+### Aşama 0: Hazırlık ve araştırma (2026-12-03 tamamlandı ve onaylandı)
 
 Sonuçlar: [docs/research/](research/README.md). plasmashell'i iç içe bir compositor'da yalıtılmış olarak çalıştıran test betiği: `scripts/plasmashell-nested.sh`.
 
@@ -142,7 +142,7 @@ Sonuçlar: [docs/research/](research/README.md). plasmashell'i iç içe bir comp
 
 **Kabul:** `nix develop` ve `cargo test` çalışıyor. Araştırma belgeleri yazılmış ve plan güncellenmiş.
 
-### Aşama 1: İç içe çalışan temel compositor (2026-12-03 tamamlandı, kullanıcı denemesi bekliyor)
+### Aşama 1: İç içe çalışan temel compositor (2026-12-04 kullanıcı denemesiyle onaylandı)
 
 Deneme adımları: [docs/DENEME.md](DENEME.md). Ek olarak yapılanlar: ekransız (headless, pixman) backend, `kwm msg screenshot`, gerçek istemcilerle uçtan uca test (`crates/kwm-compositor/tests/headless.rs`), Türkçe klavyede kısayolların tuş konumuna göre de eşleşmesi.
 
@@ -154,6 +154,8 @@ Deneme adımları: [docs/DENEME.md](DENEME.md). Ek olarak yapılanlar: ekransız
 **Kabul:** iç içe kwm'de `foot`, Kate ve Dolphin açılıyor, kaydırmalı düzende geziniliyor.
 
 ### Aşama 2: Layout motoru ve animasyon
+
+Parçalar: 2.1 layout değiştirme, master ve monocle (2026-12-04 tamamlandı); 2.2 dwindle ve strip; 2.3 çalışma alanları (iç içe denemede kendi workspace'leri, Aşama 4'te KDE sanal masaüstlerine bağlanacak); 2.4 kayan pencereler ve pencere kuralları; 2.5 geri alma; 2.6 animasyon; 2.7 config hot reload ve ekranda hata gösterme.
 
 - Beş layout'un hepsi, workspace başına layout seçimi ve geçişler.
 - Kayan pencere katmanı, pencere kuralları, gap'ler ve geri alma.

@@ -331,6 +331,19 @@ impl Layout for Scrolling {
     fn set_settings(&mut self, settings: Settings) {
         self.settings = settings;
     }
+
+    fn reorder(&mut self, order: &[WindowId]) {
+        let focus = self.focused();
+        let rank = crate::rank(order);
+        for col in &mut self.columns {
+            col.windows.sort_by_key(&rank);
+        }
+        self.columns
+            .sort_by_key(|c| c.windows.iter().map(&rank).min().unwrap_or(usize::MAX));
+        if let Some(id) = focus {
+            self.focus_window(id);
+        }
+    }
 }
 
 #[cfg(test)]

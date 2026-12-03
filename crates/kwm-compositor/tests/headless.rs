@@ -252,3 +252,45 @@ fn popups_draw_over_neighbouring_windows() {
         ((320, 410), RED),
     ]);
 }
+
+#[test]
+fn layouts_switch_live_and_keep_order() {
+    let kwm = Kwm::start("layouts", "[layout]\nmaster_ratio = 0.5\n");
+    for (id, color, x) in [
+        ("red", "ff0000", 8),
+        ("green", "00ff00", 644),
+        ("blue", "0000ff", 644),
+    ] {
+        kwm.spawn_client(id, color);
+        kwm.expect_geometry(id, (x, 8, 628, 704));
+    }
+    let order =
+        |kwm: &Kwm| -> Vec<String> { kwm.windows().into_iter().filter_map(|w| w.app_id).collect() };
+    assert_eq!(order(&kwm), ["red", "green", "blue"]);
+
+    kwm.action("set-layout master");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.expect_geometry("green", (644, 8, 628, 348));
+    kwm.expect_geometry("blue", (644, 364, 628, 348));
+    assert!(kwm.window("blue").focused);
+    kwm.wait_for_pixels(&[((320, 360), RED), ((960, 180), GREEN), ((960, 540), BLUE)]);
+
+    kwm.action("promote");
+    kwm.expect_geometry("blue", (8, 8, 628, 704));
+    assert_eq!(order(&kwm), ["blue", "red", "green"]);
+
+    kwm.action("set-layout monocle");
+    kwm.expect_geometry("blue", (8, 8, 1264, 704));
+    let hidden: Vec<_> = kwm.windows().into_iter().filter(|w| !w.visible).collect();
+    assert_eq!(hidden.len(), 2);
+    kwm.wait_for_pixels(&[((100, 100), BLUE), ((1200, 650), BLUE)]);
+    kwm.action("focus-right");
+    kwm.wait_for_pixels(&[((100, 100), RED), ((1200, 650), RED)]);
+
+    kwm.action("set-layout scrolling");
+    assert_eq!(order(&kwm), ["blue", "red", "green"]);
+    assert!(kwm.window("red").focused);
+    // The scrolling layout kept its view; red is already in it, so nothing scrolls.
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+}

@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::Context;
 use kwm_config::{Action, Config, ModKey, Mods};
-use kwm_layout::{Layout, Placement, Rect, Scrolling, WindowId};
+use kwm_layout::{Layout, Placement, Rect, WindowId, Workspace};
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{
@@ -88,7 +88,7 @@ pub struct State {
     pub us_keymap: Option<xkb::Keymap>,
     pub chord_layout: Option<smithay::input::keyboard::Layout>,
 
-    pub layout: Scrolling,
+    pub layout: Workspace,
     pub windows: HashMap<WindowId, Window>,
     pub placements: Vec<Placement>,
     next_window_id: u64,
@@ -170,7 +170,7 @@ impl State {
 
         let ipc_path = crate::ipc::init(&loop_handle, &socket_name)?;
 
-        let layout = Scrolling::new(config.layout.clone());
+        let layout = Workspace::new(config.default_layout, config.layout.clone());
         let mut state = Self {
             start_time: Instant::now(),
             socket_name,
@@ -334,7 +334,11 @@ impl State {
                     toplevel.send_pending_configure();
                 }
             }
-            self.space.map_element(window.clone(), (x0, y0), false);
+            if p.visible {
+                self.space.map_element(window.clone(), (x0, y0), false);
+            } else {
+                self.space.unmap_elem(window);
+            }
         }
 
         let target = focused
@@ -414,7 +418,10 @@ impl State {
                         .unwrap_or_default()
                     })
                     .unwrap_or_default();
-                let loc = self.space.element_location(window).unwrap_or_default();
+                let loc = self
+                    .space
+                    .element_location(window)
+                    .unwrap_or_else(|| (p.rect.x.round() as i32, p.rect.y.round() as i32).into());
                 let size = window.geometry().size;
                 Some(kwm_ipc::WindowInfo {
                     id: p.id.0,

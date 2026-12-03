@@ -79,7 +79,7 @@ gap = 12
 default_width = 0.66667
 
 [binds]
-"Mod+T" = "spawn konsole"
+"Mod+O" = "spawn konsole"
 "Mod+Return" = "none"
 ```
 
@@ -92,3 +92,38 @@ nix run ~/Projects/kwm -- msg windows        # pencere listesi
 nix run ~/Projects/kwm -- msg action focus-left
 nix run ~/Projects/kwm -- msg screenshot ~/kwm.png
 ```
+
+## Aşama 2 (devam ediyor)
+
+Aşama 2 parça parça geliyor. Her parça eklenince burası güncellenir. Başlatma aynı: `nix run .` ya da `nix run . -- --config docs/ic-ice.toml`.
+
+### 2.1: Layout değiştirme, master ve monocle
+
+Artık üç layout var ve pencereler açıkken anında değiştirilebiliyor:
+
+- **scrolling:** Aşama 1'deki kaydırmalı düzen.
+- **master:** Solda bir ana pencere, sağda diğerleri üst üste.
+- **monocle:** Her seferinde tek pencere, tüm alanı kaplar; diğerleri gizlidir.
+
+| Tuş | Ne yapar |
+|---|---|
+| Alt+N | Sonraki layout'a geçer |
+| Alt+Ctrl+N | Önceki layout'a geçer |
+| Alt+S / Alt+T / Alt+M | Doğrudan scrolling / master / monocle |
+| Alt+P | master'da odaktaki pencereyi ana alana alır (zaten oradaysa ikinciyle yer değiştirir) |
+| Alt+I / Alt+D | master'da ana alandaki pencere sayısını artırır / azaltır |
+| Alt+- / Alt+= | master'da ana alanı daraltır / genişletir |
+
+master'da Alt+J / Alt+K sırayla aşağı / yukarı, Alt+H ana alana, Alt+L yığına gider. monocle'da Alt+H / Alt+L önceki / sonraki pencereyi gösterir.
+
+Kontrol listesi:
+
+1. Üç Konsole aç, Alt+T ile master'a geç. İlk açılan solda büyük, diğer ikisi sağda üst üste olmalı.
+2. Sağdaki bir pencereye geçip Alt+P'ye bas; o pencere sola geçmeli.
+3. Alt+I ile ana alana ikinci pencereyi al, Alt+D ile geri çıkar. Alt+= ile ana alanı genişlet.
+4. Alt+M ile monocle'a geç. Yalnızca odaktaki pencere görünmeli; Alt+L ile sıradakine geç.
+5. Alt+S ile scrolling'e dön. Pencere sırası master'da bıraktığın gibi olmalı; scrolling'de daha önce ayarladığın sütun genişlikleri geri gelmeli.
+
+Ayar dosyasında `[layout]` altında `default = "master"` yeni çalışma alanının layout'unu, `master_ratio` ve `master_count` master'ın başlangıç değerlerini belirler.
+
+Not: Bir sütunda üst üste duran pencereler scrolling'e dönünce yine birlikte durur; bu yüzden sıra orada yalnızca sütunların izin verdiği kadar korunur.
