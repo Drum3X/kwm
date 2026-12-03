@@ -1,0 +1,531 @@
+//! Scrollable tiling: an endless horizontal strip of columns, each holding one or more
+//! windows stacked vertically. The working area is a viewport onto the strip.
+
+use crate::{Command, Direction, Layout, Placement, Rect, Settings, Width, WindowId};
+
+const MIN_PROPORTION: f64 = 0.05;
+
+#[derive(Debug, Clone)]
+struct Column {
+    windows: Vec<WindowId>,
+    active: usize,
+    width: Width,
+    full_width: bool,
+    preset: Option<usize>,
+}
+
+impl Column {
+    fn new(id: WindowId, width: f64) -> Self {
+        Self {
+            windows: vec![id],
+            active: 0,
+            width: Width::Proportion(width),
+            full_width: false,
+            preset: None,
+        }
+    }
+
+    fn active_window(&self) -> WindowId {
+        self.windows[self.active]
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Scrolling {
+    columns: Vec<Column>,
+    active: usize,
+    /// Strip x coordinate shown at the left edge of the working area (inside the outer gap).
+    view_offset: f64,
+    settings: Settings,
+    /// Usable width from the last `arrange`, used to turn fixed widths into proportions.
+    last_usable_width: f64,
+}
+
+impl Scrolling {
+    pub fn new(settings: Settings) -> Self {
+        Self {
+            columns: Vec::new(),
+            active: 0,
+            view_offset: 0.0,
+            settings,
+            last_usable_width: 0.0,
+        }
+    }
+
+    pub fn view_offset(&self) -> f64 {
+        self.view_offset
+    }
+
+    pub fn column_count(&self) -> usize {
+        self.columns.len()
+    }
+
+    fn find(&self, id: WindowId) -> Option<(usize, usize)> {
+        self.columns
+            .iter()
+            .enumerate()
+            .find_map(|(c, col)| col.windows.iter().position(|w| *w == id).map(|i| (c, i)))
+    }
+
+    fn column_width(&self, col: &Column, usable: f64) -> f64 {
+        let gap = self.settings.gap;
+        let w = if col.full_width {
+            usable
+        } else {
+            match col.width {
+                Width::Proportion(p) => p * (usable + gap) - gap,
+                Width::Fixed(f) => f.min(usable),
+            }
+        };
+        w.max(1.0)
+    }
+
+    fn column_xs(&self, usable: f64) -> Vec<(f64, f64)> {
+        let mut x = 0.0;
+        self.columns
+            .iter()
+            .map(|col| {
+                let w = self.column_width(col, usable);
+                let r = (x, w);
+                x += w + self.settings.gap;
+                r
+            })
+            .collect()
+    }
+
+    fn update_view(&mut self, usable: f64) {
+        if self.columns.is_empty() {
+            self.view_offset = 0.0;
+            return;
+        }
+        let xs = self.column_xs(usable);
+        let (last_x, last_w) = xs[xs.len() - 1];
+        if last_x + last_w <= usable {
+            self.view_offset = 0.0;
+            return;
+        }
+        let (cx, cw) = xs[self.active];
+        if cw >= usable || cx < self.view_offset {
+            self.view_offset = cx;
+        } else if cx + cw > self.view_offset + usable {
+            self.view_offset = cx + cw - usable;
+        }
+    }
+
+    fn current_proportion(&self, col: &Column) -> f64 {
+        if col.full_width {
+            return 1.0;
+        }
+        match col.width {
+            Width::Proportion(p) => p,
+            Width::Fixed(f) if self.last_usable_width > 0.0 => {
+                (f + self.settings.gap) / (self.last_usable_width + self.settings.gap)
+            }
+            Width::Fixed(_) => self.settings.default_width,
+        }
+    }
+
+    fn consume_or_expel(&mut self, dir: Direction) -> bool {
+        let step: isize = match dir {
+            Direction::Left => -1,
+            Direction::Right => 1,
+            _ => return false,
+        };
+        let ci = self.active;
+        if self.columns[ci].windows.len() > 1 {
+            let col = &mut self.columns[ci];
+            let id = col.windows.remove(col.active);
+            col.active = col.active.min(col.windows.len() - 1);
+            let width = self.settings.default_width;
+            let at = if step < 0 { ci } else { ci + 1 };
+            self.columns.insert(at, Column::new(id, width));
+            self.active = at;
+            return true;
+        }
+        let target = ci as isize + step;
+        if target < 0 || target as usize >= self.columns.len() {
+            return false;
+        }
+        let target = target as usize;
+        let col = self.columns.remove(ci);
+        let id = col.windows[0];
+        let target = if target > ci { target - 1 } else { target };
+        let dest = &mut self.columns[target];
+        dest.windows.push(id);
+        dest.active = dest.windows.len() - 1;
+        self.active = target;
+        true
+    }
+}
+
+impl Layout for Scrolling {
+    fn add_window(&mut self, id: WindowId) {
+        let col = Column::new(id, self.settings.default_width);
+        if self.columns.is_empty() {
+            self.columns.push(col);
+            self.active = 0;
+        } else {
+            self.active += 1;
+            self.columns.insert(self.active, col);
+        }
+    }
+
+    fn remove_window(&mut self, id: WindowId) -> bool {
+        let Some((c, i)) = self.find(id) else {
+            return false;
+        };
+        let col = &mut self.columns[c];
+        col.windows.remove(i);
+        if col.windows.is_empty() {
+            self.columns.remove(c);
+            if c < self.active || (c == self.active && c > 0) {
+                self.active -= 1;
+            }
+            self.active = self.active.min(self.columns.len().saturating_sub(1));
+        } else if i < col.active || col.active >= col.windows.len() {
+            col.active = col.active.saturating_sub(1);
+        }
+        true
+    }
+
+    fn focused(&self) -> Option<WindowId> {
+        self.columns.get(self.active).map(Column::active_window)
+    }
+
+    fn focus_window(&mut self, id: WindowId) -> bool {
+        let Some((c, i)) = self.find(id) else {
+            return false;
+        };
+        self.active = c;
+        self.columns[c].active = i;
+        true
+    }
+
+    fn windows(&self) -> Vec<WindowId> {
+        self.columns
+            .iter()
+            .flat_map(|c| c.windows.iter().copied())
+            .collect()
+    }
+
+    fn apply(&mut self, cmd: Command) -> bool {
+        if self.columns.is_empty() {
+            return false;
+        }
+        let n = self.columns.len();
+        match cmd {
+            Command::Focus(Direction::Left) if self.active > 0 => self.active -= 1,
+            Command::Focus(Direction::Right) if self.active + 1 < n => self.active += 1,
+            Command::Focus(Direction::Up) => {
+                let col = &mut self.columns[self.active];
+                if col.active == 0 {
+                    return false;
+                }
+                col.active -= 1;
+            }
+            Command::Focus(Direction::Down) => {
+                let col = &mut self.columns[self.active];
+                if col.active + 1 >= col.windows.len() {
+                    return false;
+                }
+                col.active += 1;
+            }
+            Command::Move(Direction::Left) if self.active > 0 => {
+                self.columns.swap(self.active, self.active - 1);
+                self.active -= 1;
+            }
+            Command::Move(Direction::Right) if self.active + 1 < n => {
+                self.columns.swap(self.active, self.active + 1);
+                self.active += 1;
+            }
+            Command::Move(Direction::Up) => {
+                let col = &mut self.columns[self.active];
+                if col.active == 0 {
+                    return false;
+                }
+                col.windows.swap(col.active, col.active - 1);
+                col.active -= 1;
+            }
+            Command::Move(Direction::Down) => {
+                let col = &mut self.columns[self.active];
+                if col.active + 1 >= col.windows.len() {
+                    return false;
+                }
+                col.windows.swap(col.active, col.active + 1);
+                col.active += 1;
+            }
+            Command::ConsumeOrExpel(dir) => return self.consume_or_expel(dir),
+            Command::CycleWidth => {
+                let presets = self.settings.preset_widths.clone();
+                if presets.is_empty() {
+                    return false;
+                }
+                let current = self.current_proportion(&self.columns[self.active]);
+                let col = &mut self.columns[self.active];
+                let next = match col.preset {
+                    Some(i) => (i + 1) % presets.len(),
+                    None => presets
+                        .iter()
+                        .position(|p| *p > current + 1e-6)
+                        .unwrap_or(0),
+                };
+                col.preset = Some(next);
+                col.full_width = false;
+                col.width = Width::Proportion(presets[next]);
+            }
+            Command::AdjustWidth(delta) => {
+                let current = self.current_proportion(&self.columns[self.active]);
+                let col = &mut self.columns[self.active];
+                col.width = Width::Proportion((current + delta).clamp(MIN_PROPORTION, 1.0));
+                col.full_width = false;
+                col.preset = None;
+            }
+            Command::ToggleFullWidth => {
+                let col = &mut self.columns[self.active];
+                col.full_width = !col.full_width;
+            }
+            Command::CenterFocused => {
+                let usable = self.last_usable_width;
+                if usable <= 0.0 {
+                    return false;
+                }
+                let (cx, cw) = self.column_xs(usable)[self.active];
+                self.view_offset = cx - (usable - cw) / 2.0;
+            }
+            Command::FocusFirst => self.active = 0,
+            Command::FocusLast => self.active = n - 1,
+            _ => return false,
+        }
+        true
+    }
+
+    fn arrange(&mut self, area: Rect) -> Vec<Placement> {
+        let outer = self.settings.outer_gap;
+        let gap = self.settings.gap;
+        let work = area.shrink(outer);
+        self.last_usable_width = work.w;
+        self.update_view(work.w);
+
+        let xs = self.column_xs(work.w);
+        let mut out = Vec::with_capacity(self.windows().len());
+        for (col, (cx, cw)) in self.columns.iter().zip(xs) {
+            let n = col.windows.len() as f64;
+            let h = ((work.h - (n - 1.0) * gap) / n).max(1.0);
+            for (k, id) in col.windows.iter().enumerate() {
+                let rect = Rect::new(
+                    work.x + cx - self.view_offset,
+                    work.y + k as f64 * (h + gap),
+                    cw,
+                    h,
+                );
+                out.push(Placement {
+                    id: *id,
+                    rect,
+                    visible: rect.intersects(&work),
+                });
+            }
+        }
+        out
+    }
+
+    fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    const AREA: Rect = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+
+    fn layout() -> Scrolling {
+        Scrolling::new(Settings::default())
+    }
+
+    fn rect_of(p: &[Placement], id: u64) -> Rect {
+        p.iter().find(|p| p.id == WindowId(id)).unwrap().rect
+    }
+
+    #[test]
+    fn two_half_columns_fill_the_area() {
+        let mut l = layout();
+        l.add_window(WindowId(1));
+        l.add_window(WindowId(2));
+        let p = l.arrange(AREA);
+        let a = rect_of(&p, 1);
+        let b = rect_of(&p, 2);
+        assert_eq!(a.x, 8.0);
+        assert_eq!(a.y, 8.0);
+        assert_eq!(a.h, 1064.0);
+        assert!((b.x - (a.right() + 8.0)).abs() < 1e-9);
+        assert!((b.right() - 1912.0).abs() < 1e-9);
+        assert!(p.iter().all(|p| p.visible));
+    }
+
+    #[test]
+    fn new_window_opens_right_of_focus_and_takes_focus() {
+        let mut l = layout();
+        l.add_window(WindowId(1));
+        l.add_window(WindowId(2));
+        l.apply(Command::Focus(Direction::Left));
+        l.add_window(WindowId(3));
+        assert_eq!(l.windows(), vec![WindowId(1), WindowId(3), WindowId(2)]);
+        assert_eq!(l.focused(), Some(WindowId(3)));
+    }
+
+    #[test]
+    fn view_scrolls_to_keep_focus_visible() {
+        let mut l = layout();
+        for i in 1..=4 {
+            l.add_window(WindowId(i));
+        }
+        let p = l.arrange(AREA);
+        let r4 = rect_of(&p, 4);
+        assert!(AREA.shrink(8.0).contains_rect(&r4, 1e-6));
+        assert!(!p.iter().find(|p| p.id == WindowId(1)).unwrap().visible);
+
+        l.apply(Command::FocusFirst);
+        let p = l.arrange(AREA);
+        assert_eq!(rect_of(&p, 1).x, 8.0);
+    }
+
+    #[test]
+    fn closing_focused_column_focuses_left_neighbour() {
+        let mut l = layout();
+        for i in 1..=3 {
+            l.add_window(WindowId(i));
+        }
+        l.apply(Command::Focus(Direction::Left));
+        l.remove_window(WindowId(2));
+        assert_eq!(l.focused(), Some(WindowId(1)));
+        l.remove_window(WindowId(1));
+        assert_eq!(l.focused(), Some(WindowId(3)));
+        l.remove_window(WindowId(3));
+        assert_eq!(l.focused(), None);
+    }
+
+    #[test]
+    fn consume_and_expel() {
+        let mut l = layout();
+        l.add_window(WindowId(1));
+        l.add_window(WindowId(2));
+        assert!(l.apply(Command::ConsumeOrExpel(Direction::Left)));
+        assert_eq!(l.column_count(), 1);
+        assert_eq!(l.focused(), Some(WindowId(2)));
+        let p = l.arrange(AREA);
+        let (a, b) = (rect_of(&p, 1), rect_of(&p, 2));
+        assert_eq!(a.x, b.x);
+        assert!((b.y - (a.bottom() + 8.0)).abs() < 1e-9);
+
+        assert!(l.apply(Command::ConsumeOrExpel(Direction::Right)));
+        assert_eq!(l.column_count(), 2);
+        assert_eq!(l.windows(), vec![WindowId(1), WindowId(2)]);
+        assert_eq!(l.focused(), Some(WindowId(2)));
+    }
+
+    #[test]
+    fn cycle_width_steps_through_presets() {
+        let mut l = layout();
+        l.add_window(WindowId(1));
+        let usable = 1920.0 - 16.0;
+        let width = |l: &mut Scrolling| rect_of(&l.arrange(AREA), 1).w;
+        width(&mut l);
+        l.apply(Command::CycleWidth);
+        assert!((width(&mut l) - ((2.0 / 3.0) * (usable + 8.0) - 8.0)).abs() < 1e-6);
+        l.apply(Command::CycleWidth);
+        assert!((width(&mut l) - ((1.0 / 3.0) * (usable + 8.0) - 8.0)).abs() < 1e-6);
+        l.apply(Command::ToggleFullWidth);
+        assert!((width(&mut l) - usable).abs() < 1e-6);
+    }
+
+    #[derive(Debug, Clone)]
+    enum Op {
+        Add,
+        Remove(usize),
+        Focus(usize),
+        Cmd(Command),
+    }
+
+    fn op() -> impl Strategy<Value = Op> {
+        let dir = prop_oneof![
+            Just(Direction::Left),
+            Just(Direction::Right),
+            Just(Direction::Up),
+            Just(Direction::Down)
+        ];
+        let cmd = prop_oneof![
+            dir.clone().prop_map(Command::Focus),
+            dir.clone().prop_map(Command::Move),
+            dir.prop_map(Command::ConsumeOrExpel),
+            Just(Command::CycleWidth),
+            (-0.5f64..0.5).prop_map(Command::AdjustWidth),
+            Just(Command::ToggleFullWidth),
+            Just(Command::CenterFocused),
+            Just(Command::FocusFirst),
+            Just(Command::FocusLast),
+        ];
+        prop_oneof![
+            3 => Just(Op::Add),
+            1 => any::<usize>().prop_map(Op::Remove),
+            1 => any::<usize>().prop_map(Op::Focus),
+            6 => cmd.prop_map(Op::Cmd),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn invariants_hold(ops in prop::collection::vec(op(), 0..80), w in 400.0f64..4000.0, h in 300.0f64..2500.0) {
+            let area = Rect::new(13.0, 27.0, w, h);
+            let mut l = layout();
+            let mut live: Vec<WindowId> = Vec::new();
+            let mut next = 1;
+            for op in ops {
+                match op {
+                    Op::Add => {
+                        l.add_window(WindowId(next));
+                        live.push(WindowId(next));
+                        next += 1;
+                    }
+                    Op::Remove(i) if !live.is_empty() => {
+                        let id = live.remove(i % live.len());
+                        prop_assert!(l.remove_window(id));
+                    }
+                    Op::Focus(i) if !live.is_empty() => {
+                        prop_assert!(l.focus_window(live[i % live.len()]));
+                    }
+                    Op::Cmd(c) => {
+                        l.apply(c);
+                    }
+                    _ => {}
+                }
+                let placements = l.arrange(area);
+
+                let mut got: Vec<_> = placements.iter().map(|p| p.id).collect();
+                got.sort();
+                let mut want = live.clone();
+                want.sort();
+                prop_assert_eq!(got, want);
+
+                prop_assert_eq!(l.focused().is_some(), !live.is_empty());
+
+                for (i, a) in placements.iter().enumerate() {
+                    prop_assert!(a.rect.w >= 1.0 && a.rect.h >= 1.0);
+                    for b in &placements[i + 1..] {
+                        prop_assert!(!a.rect.intersects(&b.rect), "{:?} overlaps {:?}", a, b);
+                    }
+                }
+
+                if let Some(f) = l.focused() {
+                    let r = placements.iter().find(|p| p.id == f).unwrap().rect;
+                    let work = area.shrink(8.0);
+                    prop_assert!(r.x >= work.x - 1e-6, "focused window starts left of the view");
+                    if r.w <= work.w + 1e-6 {
+                        prop_assert!(work.contains_rect(&r, 1e-6), "focused window not fully visible");
+                    }
+                }
+            }
+        }
+    }
+}
