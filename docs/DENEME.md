@@ -37,6 +37,14 @@ Fareyle bir pencereye tıklamak da o pencereyi odaklar.
 
 Alt+Shift ile başlayan kısayollar, Alt+Shift dil değiştirme ayarı açıkken de çalışır; kwm kendi içindeki dili kısayoldan sonra eski haline getirir. Ancak dışarıdaki Plasma da aynı tuşları gördüğü için onun dili her seferinde değişir. Bu yalnızca iç içe denemede olur; kwm tek başına oturum olduğunda değiştirici tuş Meta olacağı için çakışma kalmaz.
 
+Dışarıdaki dilin değişmesini istemiyorsan kwm'i şu ayar dosyasıyla başlat:
+
+```sh
+nix run . -- --config docs/ic-ice.toml
+```
+
+Bu dosya Shift'li kısayolları Ctrl'li yapar: Alt+Ctrl+H / L sütunu sola / sağa, Alt+Ctrl+J / K pencereyi aşağı / yukarı taşır, Alt+Ctrl+Q kwm'i kapatır (Alt+Ctrl+E bilgisayarında çeviri kısayolu olduğu için Q seçildi). Diğer kısayollar aynı kalır.
+
 ### Kontrol listesi
 
 1. Alt+Enter ile üç Konsole aç. Her biri sağa yeni bir sütun olarak açılmalı; üçüncüsü açılınca görünüm sağa kaymalı.
