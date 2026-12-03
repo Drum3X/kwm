@@ -16,6 +16,32 @@ kwm-anim.workspace = true
 kwm-config.workspace = true
 kwm-kde.workspace = true
 kwm-ipc.workspace = true
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+png = "0.18"
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+shlex = "1"
+smithay-client-toolkit = { version = "0.21", default-features = false }
+
+[dependencies.smithay]
+git = "https://github.com/Smithay/smithay.git"
+rev = "57e6972"
+default-features = false
+features = [
+    "backend_winit",
+    "renderer_gl",
+    "renderer_pixman",
+    "backend_drm",
+    "wayland_frontend",
+    "desktop",
+]
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "kwm-test-client"
+path = "src/bin/kwm-test-client.rs"
+test = false

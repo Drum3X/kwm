@@ -1,0 +1,83 @@
+# kwm'i deneme
+
+Bu belge, her aşamanın sonunda kwm'i elle denemek için. Kod yazmak gerekmiyor; yalnızca terminalde birkaç komut.
+
+## Aşama 1: Plasma içinde pencere olarak
+
+### Başlatma
+
+```sh
+cd ~/Projects/kwm
+nix run .
+```
+
+Plasma'nın içinde "kwm" adlı yeni bir pencere açılır. İçi boş ve koyu gridir. Pencereler bu pencerenin içinde açılır.
+
+İç içe çalışırken kısayolların değiştirici tuşu **Alt**'tır. Plasma'nın Meta tuşu kısayolları dışarıdaki Plasma'ya gittiği için kwm Alt'ı kullanır. kwm ileride tek başına bir oturum olarak çalıştığında bu tuş Meta olacak.
+
+### Kısayollar
+
+| Tuş | Ne yapar |
+|---|---|
+| Alt+Enter | Konsole açar |
+| Alt+Q | Odaktaki pencereyi kapatır |
+| Alt+H / Alt+L (ya da Alt+← / Alt+→) | Sola / sağa odaklanır |
+| Alt+J / Alt+K (ya da Alt+↓ / Alt+↑) | Aynı sütunda aşağı / yukarı odaklanır |
+| Alt+Shift+H / Alt+Shift+L | Sütunu sola / sağa taşır |
+| Alt+Shift+J / Alt+Shift+K | Pencereyi sütun içinde aşağı / yukarı taşır |
+| Alt+[ / Alt+] | Pencereyi soldaki / sağdaki sütuna katar; zaten bir sütunu paylaşıyorsa kendi sütununa ayırır |
+| Alt+R | Sütun genişliğini 1/3, 1/2, 2/3 arasında değiştirir |
+| Alt+F | Sütunu tam genişlik yapar ya da geri alır |
+| Alt+C | Odaktaki sütunu ortaya getirir |
+| Alt+- / Alt+= | Sütunu daraltır / genişletir |
+| Alt+Home / Alt+End | İlk / son sütuna gider |
+| Alt+Shift+E | kwm'i kapatır |
+
+Fareyle bir pencereye tıklamak da o pencereyi odaklar.
+
+### Kontrol listesi
+
+1. Alt+Enter ile üç Konsole aç. Her biri sağa yeni bir sütun olarak açılmalı; üçüncüsü açılınca görünüm sağa kaymalı.
+2. Alt+H ve Alt+L ile sütunlar arasında gez. Odaktaki sütun hep görünür kalmalı.
+3. Kwm penceresinin içinde bir Konsole'da `kate &` ve `dolphin &` yaz. İkisi de açılmalı, başlık çubukları olmamalı.
+4. Alt+[ ile bir pencereyi soldaki sütuna kat. İki pencere üst üste durmalı. Alt+] ile yeniden ayır.
+5. Alt+R ve Alt+F ile genişlikleri değiştir.
+6. Kate'te menüleri ve sağ tık menüsünü aç; doğru yerde açılıp kapanmalılar.
+7. Konsole'dan Kate'e metin kopyala-yapıştır yap.
+8. Kwm penceresini büyütüp küçült; pencereler yeni boyuta uymalı.
+9. Alt+Shift+E ile kapat.
+
+### Bilinen eksikler (sonraki aşamalarda)
+
+- Animasyon yok; her şey anında yer değiştiriyor (Aşama 2).
+- Odaktaki pencerenin kenarlığı yok (Aşama 2).
+- Tek layout var: kaydırmalı. Diğerleri Aşama 2'de.
+- X11 uygulamaları açılmıyor (Aşama 3, xwayland-satellite).
+- Fare imleci içerideki uygulamaya göre değişmiyor.
+- Config dosyası değişince kendiliğinden yeniden okunmuyor; `kwm msg action reload-config` gerekiyor (Aşama 2).
+
+### Ayarlar
+
+İstersen `~/.config/kwm/config.toml` dosyası oluşturabilirsin. Varsayılan ayarlar ve açıklamaları için: `crates/kwm-config/src/default.toml`. Örnek:
+
+```toml
+startup = ["konsole"]
+
+[layout]
+gap = 12
+default_width = 0.66667
+
+[binds]
+"Mod+T" = "spawn konsole"
+"Mod+Return" = "none"
+```
+
+### Komut satırından yönetme
+
+kwm'in içinde açılan her programda `KWM_SOCKET` değişkeni tanımlıdır. Bu yüzden kwm içindeki bir Konsole'da şunlar çalışır:
+
+```sh
+nix run ~/Projects/kwm -- msg windows        # pencere listesi
+nix run ~/Projects/kwm -- msg action focus-left
+nix run ~/Projects/kwm -- msg screenshot ~/kwm.png
+```

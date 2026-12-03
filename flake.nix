@@ -34,12 +34,25 @@
           pname = "kwm";
           version = "0.0.1";
           src = pkgs.lib.cleanSource ./.;
-          cargoLock.lockFile = ./Cargo.lock;
+          cargoLock = {
+            lockFile = ./Cargo.lock;
+            allowBuiltinFetchGit = true;
+          };
           nativeBuildInputs = with pkgs; [
             pkg-config
             rustPlatform.bindgenHook
           ];
           buildInputs = runtimeLibs pkgs;
+          # libwayland-client, libEGL and friends are loaded with dlopen.
+          preCheck = ''
+            export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)}
+          '';
+          postInstall = ''
+            rm $out/bin/kwm-test-client
+          '';
+          postFixup = ''
+            patchelf --add-rpath ${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)} $out/bin/kwm
+          '';
           meta = {
             description = "Tiling Wayland compositor for KDE Plasma";
             license = pkgs.lib.licenses.gpl3Plus;

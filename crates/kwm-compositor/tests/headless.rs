@@ -1,0 +1,226 @@
+//! Runs the real compositor on the headless backend with real Wayland clients, drives it over
+//! IPC and checks window geometry and the rendered pixels.
+
+use std::{
+    path::{Path, PathBuf},
+    process::{Child, Command},
+    time::{Duration, Instant},
+};
+
+use kwm_ipc::{Reply, Request, WindowInfo};
+
+const KWM: &str = env!("CARGO_BIN_EXE_kwm");
+const CLIENT: &str = env!("CARGO_BIN_EXE_kwm-test-client");
+const CLEAR: [u8; 3] = [31, 31, 36];
+
+struct Kwm {
+    child: Child,
+    dir: PathBuf,
+    socket: PathBuf,
+}
+
+impl Kwm {
+    fn start(name: &str, config: &str) -> Kwm {
+        let dir = std::env::temp_dir().join(format!("kwm-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cfg/kwm")).unwrap();
+        std::fs::write(dir.join("cfg/kwm/config.toml"), config).unwrap();
+        let child = Command::new(KWM)
+            .args(["--backend", "headless", "--size", "1280x720"])
+            .env("XDG_RUNTIME_DIR", &dir)
+            .env("XDG_CONFIG_HOME", dir.join("cfg"))
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY")
+            .env("RUST_LOG", "warn")
+            .spawn()
+            .expect("start kwm");
+        let socket = wait_for(Duration::from_secs(10), || {
+            std::fs::read_dir(&dir)
+                .ok()?
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|e| e == "sock"))
+        })
+        .expect("kwm did not open its IPC socket");
+        Kwm { child, dir, socket }
+    }
+
+    fn send(&self, req: Request) -> Reply {
+        kwm_ipc::send(&self.socket, &req).expect("IPC")
+    }
+
+    fn action(&self, action: &str) {
+        let reply = self.send(Request::Action {
+            action: action.into(),
+        });
+        assert_eq!(reply, Reply::Ok, "{action}");
+    }
+
+    fn windows(&self) -> Vec<WindowInfo> {
+        match self.send(Request::Windows) {
+            Reply::Windows { windows } => windows,
+            other => panic!("unexpected reply {other:?}"),
+        }
+    }
+
+    fn window(&self, app_id: &str) -> WindowInfo {
+        self.windows()
+            .into_iter()
+            .find(|w| w.app_id.as_deref() == Some(app_id))
+            .unwrap_or_else(|| panic!("no window {app_id}"))
+    }
+
+    /// Waits until the client has taken the size and place the layout gave it.
+    fn expect_geometry(&self, app_id: &str, want: (i32, i32, i32, i32)) {
+        let got = || {
+            let w = self.window(app_id);
+            (w.x, w.y, w.width, w.height)
+        };
+        if wait_for(Duration::from_secs(10), || (got() == want).then_some(())).is_none() {
+            panic!("{app_id}: want {want:?}, got {:?}", got());
+        }
+    }
+
+    fn spawn_client(&self, app_id: &str, color: &str) {
+        self.action(&format!("spawn {CLIENT} --app-id {app_id} --color {color}"));
+    }
+
+    fn screenshot(&self) -> Image {
+        let path = self.dir.join("shot.png");
+        assert_eq!(
+            self.send(Request::Screenshot { path: path.clone() }),
+            Reply::Ok
+        );
+        Image::read(&path)
+    }
+
+    /// Waits until the rendered output shows `want` at each point.
+    fn wait_for_pixels(&self, want: &[((u32, u32), [u8; 3])]) {
+        let ok = wait_for(Duration::from_secs(10), || {
+            let img = self.screenshot();
+            want.iter()
+                .all(|(p, c)| close(img.rgb(p.0, p.1), *c))
+                .then_some(())
+        });
+        if ok.is_none() {
+            let img = self.screenshot();
+            let got: Vec<_> = want.iter().map(|(p, _)| (p, img.rgb(p.0, p.1))).collect();
+            panic!("pixels never matched; want {want:?}, got {got:?}");
+        }
+    }
+}
+
+impl Drop for Kwm {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+struct Image {
+    width: u32,
+    data: Vec<u8>,
+}
+
+impl Image {
+    fn read(path: &Path) -> Image {
+        let decoder =
+            png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut data = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut data).unwrap();
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        Image {
+            width: info.width,
+            data,
+        }
+    }
+
+    fn rgb(&self, x: u32, y: u32) -> [u8; 3] {
+        let i = ((y * self.width + x) * 4) as usize;
+        [self.data[i], self.data[i + 1], self.data[i + 2]]
+    }
+}
+
+fn wait_for<T>(timeout: Duration, mut f: impl FnMut() -> Option<T>) -> Option<T> {
+    let start = Instant::now();
+    loop {
+        if let Some(v) = f() {
+            return Some(v);
+        }
+        if start.elapsed() > timeout {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+
+#[test]
+fn scrolling_layout_end_to_end() {
+    let kwm = Kwm::start("scroll", "");
+    assert!(matches!(kwm.send(Request::Version), Reply::Version { .. }));
+
+    for (id, color) in [("red", "ff0000"), ("green", "00ff00"), ("blue", "0000ff")] {
+        kwm.spawn_client(id, color);
+        wait_for(Duration::from_secs(10), || {
+            kwm.windows()
+                .iter()
+                .any(|w| w.app_id.as_deref() == Some(id))
+                .then_some(())
+        })
+        .unwrap_or_else(|| panic!("{id} never appeared"));
+    }
+
+    // 1280 wide, 8 px gaps, half-width columns: 628 px each. The newest window (blue) has
+    // focus, so the view scrolls right and red is pushed out of view.
+    kwm.expect_geometry("green", (8, 8, 628, 704));
+    kwm.expect_geometry("blue", (644, 8, 628, 704));
+    let red = kwm.window("red");
+    assert!(kwm.window("blue").focused && !red.visible);
+    kwm.wait_for_pixels(&[((320, 360), GREEN), ((960, 360), BLUE), ((640, 360), CLEAR)]);
+
+    // Focus green and move it into red's column: red on top, green below, view back at 0.
+    kwm.action("focus-left");
+    kwm.action("consume-or-expel-left");
+    kwm.expect_geometry("red", (8, 8, 628, 348));
+    kwm.expect_geometry("green", (8, 364, 628, 348));
+    assert!(kwm.window("green").focused);
+    kwm.wait_for_pixels(&[((320, 180), RED), ((320, 540), GREEN), ((960, 360), BLUE)]);
+
+    // Full width for the focused column, then close the focused window.
+    kwm.action("toggle-full-width");
+    kwm.expect_geometry("green", (8, 364, 1264, 348));
+    kwm.action("close-window");
+    wait_for(Duration::from_secs(10), || {
+        (kwm.windows().len() == 2).then_some(())
+    })
+    .expect("green did not close");
+
+    kwm.action("quit");
+}
+
+#[test]
+fn bad_requests_get_errors() {
+    let kwm = Kwm::start("errors", "");
+    assert!(matches!(
+        kwm.send(Request::Action {
+            action: "fly-away".into()
+        }),
+        Reply::Error { .. }
+    ));
+    assert!(matches!(
+        kwm.send(Request::Screenshot {
+            path: "/nonexistent/dir/x.png".into()
+        }),
+        Reply::Error { .. }
+    ));
+}
+
+fn close(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2)
+}

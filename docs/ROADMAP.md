@@ -142,7 +142,9 @@ Sonuçlar: [docs/research/](research/README.md). plasmashell'i iç içe bir comp
 
 **Kabul:** `nix develop` ve `cargo test` çalışıyor. Araştırma belgeleri yazılmış ve plan güncellenmiş.
 
-### Aşama 1: İç içe çalışan temel compositor
+### Aşama 1: İç içe çalışan temel compositor (2026-12-03 tamamlandı, kullanıcı denemesi bekliyor)
+
+Deneme adımları: [docs/DENEME.md](DENEME.md). Ek olarak yapılanlar: ekransız (headless, pixman) backend, `kwm msg screenshot`, gerçek istemcilerle uçtan uca test (`crates/kwm-compositor/tests/headless.rs`), Türkçe klavyede kısayolların tuş konumuna göre de eşleşmesi.
 
 - winit backend: Plasma'nın içinde bir pencere olarak açılıyor.
 - xdg-shell, klavye ve fare odağı, istemci başlatma.
