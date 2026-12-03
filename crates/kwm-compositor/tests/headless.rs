@@ -21,6 +21,10 @@ struct Kwm {
 
 impl Kwm {
     fn start(name: &str, config: &str) -> Kwm {
+        Kwm::start_with_env(name, config, &[])
+    }
+
+    fn start_with_env(name: &str, config: &str, env: &[(&str, &str)]) -> Kwm {
         let dir = std::env::temp_dir().join(format!("kwm-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("cfg/kwm")).unwrap();
@@ -35,6 +39,10 @@ impl Kwm {
                 "RUST_LOG",
                 std::env::var("KWM_TEST_LOG").unwrap_or("warn".into()),
             )
+            .env_remove("XKB_DEFAULT_LAYOUT")
+            .env_remove("XKB_DEFAULT_VARIANT")
+            .env_remove("XKB_DEFAULT_OPTIONS")
+            .envs(env.iter().copied())
             .spawn()
             .expect("start kwm");
         let socket = wait_for(Duration::from_secs(10), || {
@@ -87,6 +95,20 @@ impl Kwm {
         .is_none()
         {
             panic!("{app_id}: want {want:?}, got {:?}", got());
+        }
+    }
+
+    fn key(&self, code: u32, pressed: bool) {
+        assert_eq!(self.send(Request::Key { code, pressed }), Reply::Ok);
+    }
+
+    /// Presses the keys in order, then releases them in reverse.
+    fn chord(&self, keys: &[u32]) {
+        for k in keys {
+            self.key(*k, true);
+        }
+        for k in keys.iter().rev() {
+            self.key(*k, false);
         }
     }
 
@@ -293,4 +315,40 @@ fn layouts_switch_live_and_keep_order() {
     // The scrolling layout kept its view; red is already in it, so nothing scrolls.
     kwm.expect_geometry("red", (8, 8, 628, 704));
     kwm.expect_geometry("green", (644, 8, 628, 704));
+}
+
+#[test]
+fn bindings_work_from_the_keyboard_with_a_layout_toggle_option() {
+    // The xkb option turns Shift into a layout switch while Alt is held; Alt+Shift bindings
+    // must still fire.
+    let kwm = Kwm::start_with_env(
+        "keys",
+        "mod_key = \"alt\"\n",
+        &[
+            ("XKB_DEFAULT_LAYOUT", "tr,us"),
+            ("XKB_DEFAULT_OPTIONS", "grp:alt_shift_toggle"),
+        ],
+    );
+    const ALT: u32 = 56;
+    const SHIFT: u32 = 42;
+    const KEY_H: u32 = 35;
+    const KEY_S: u32 = 31;
+    const KEY_T: u32 = 20;
+    for (id, color) in [("red", "ff0000"), ("green", "00ff00")] {
+        kwm.spawn_client(id, color);
+    }
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+
+    kwm.chord(&[ALT, SHIFT, KEY_H]);
+    kwm.expect_geometry("green", (8, 8, 628, 704));
+    kwm.expect_geometry("red", (644, 8, 628, 704));
+
+    kwm.chord(&[SHIFT, ALT, KEY_H]);
+    kwm.chord(&[ALT, KEY_T]);
+    // Master with the default ratio of 0.55.
+    kwm.expect_geometry("green", (8, 8, 692, 704));
+    kwm.expect_geometry("red", (708, 8, 564, 704));
+    kwm.chord(&[ALT, KEY_S]);
+    kwm.chord(&[ALT, KEY_H]);
+    assert!(kwm.window("green").focused);
 }

@@ -74,6 +74,12 @@ enum MsgCmd {
     Screenshot {
         path: PathBuf,
     },
+    /// Press or release a key by its Linux evdev code, e.g. `kwm msg key 31 down` for S.
+    Key {
+        code: u32,
+        #[arg(value_parser = ["down", "up"])]
+        state: String,
+    },
 }
 
 fn parse_size(s: &str) -> Result<(i32, i32), String> {
@@ -104,6 +110,10 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
         },
         MsgCmd::Screenshot { path } => Request::Screenshot {
             path: std::path::absolute(&path)?,
+        },
+        MsgCmd::Key { code, state } => Request::Key {
+            code,
+            pressed: state == "down",
         },
     };
     let socket = kwm_ipc::socket_from_env()?;

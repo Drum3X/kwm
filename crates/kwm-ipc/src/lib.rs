@@ -27,6 +27,12 @@ pub enum Request {
     Screenshot {
         path: PathBuf,
     },
+    /// Feeds a key event through the normal keyboard path, as if typed. `code` is the Linux
+    /// evdev key code (KEY_A is 30). Meant for tests and debugging.
+    Key {
+        code: u32,
+        pressed: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

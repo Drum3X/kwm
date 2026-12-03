@@ -3,7 +3,7 @@ use kwm_layout::Layout;
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
     },
     input::{
         keyboard::{FilterResult, Keysym, ModifiersState, xkb},
@@ -101,8 +101,20 @@ impl State {
     }
 
     fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
-        let keycode = event.key_code();
-        let key_state = event.state();
+        self.handle_key(event.key_code(), event.state(), event.time());
+    }
+
+    /// The outer compositor sends no key releases to a window that lost focus, so keys held at
+    /// that moment would stay down here (and in the focused client) for good.
+    pub fn release_all_keys(&mut self) {
+        let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
+        for code in keyboard.pressed_keys() {
+            tracing::debug!(code = code.raw(), "releasing a key held while focus left");
+            self.handle_key(code, KeyState::Released, InputTime::now());
+        }
+    }
+
+    pub fn handle_key(&mut self, keycode: xkb::Keycode, key_state: KeyState, time: InputTime) {
         let raw: u32 = keycode.raw();
         let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
         let pressed = keyboard.pressed_keys();
@@ -121,7 +133,7 @@ impl State {
             keycode,
             key_state,
             SERIAL_COUNTER.next_serial(),
-            event.time(),
+            time,
             |state, mods, handle| {
                 if key_state == KeyState::Released {
                     return if state.suppressed_keys.remove(&raw) {
@@ -155,6 +167,7 @@ impl State {
                 }
             },
         );
+        tracing::debug!(code = raw, ?key_state, ?action, "key");
         if let Some(Some(action)) = action {
             self.restore_chord_layout();
             self.run_action(action);

@@ -127,3 +127,13 @@ Kontrol listesi:
 Ayar dosyasında `[layout]` altında `default = "master"` yeni çalışma alanının layout'unu, `master_ratio` ve `master_count` master'ın başlangıç değerlerini belirler.
 
 Not: Bir sütunda üst üste duran pencereler scrolling'e dönünce yine birlikte durur; bu yüzden sıra orada yalnızca sütunların izin verdiği kadar korunur.
+
+## Bir sorun görünce
+
+kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:
+
+```sh
+RUST_LOG=kwm=debug nix run . -- --config docs/ic-ice.toml 2>&1 | tee /tmp/kwm.log
+```
+
+Sorunu yaşadıktan sonra kwm'i kapatıp Claude'a `/tmp/kwm.log` dosyasına bakmasını söylemen yeterli.

@@ -1,3 +1,7 @@
+use smithay::{
+    backend::input::{InputTime, KeyState},
+    input::keyboard::Keycode,
+};
 use std::{
     ffi::OsStr,
     io::{ErrorKind, Read, Write},
@@ -135,6 +139,18 @@ impl State {
                 }
                 Err(message) => Reply::Error { message },
             },
+            Request::Key { code, pressed } => {
+                let state = if pressed {
+                    KeyState::Pressed
+                } else {
+                    KeyState::Released
+                };
+                self.handle_key(Keycode::new(code + 8), state, InputTime::now());
+                if self.needs_relayout {
+                    self.relayout();
+                }
+                Reply::Ok
+            }
             Request::Screenshot { path } => {
                 if self.needs_relayout {
                     self.relayout();

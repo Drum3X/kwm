@@ -93,9 +93,14 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, state: &mut State) -> an
                 state.needs_relayout = true;
             }
             WinitEvent::Input(event) => state.process_input_event(event),
+            WinitEvent::Focus(focused) => {
+                tracing::debug!(focused, "window focus changed");
+                if !focused {
+                    state.release_all_keys();
+                }
+            }
             WinitEvent::Redraw => state.render_winit(),
             WinitEvent::CloseRequested => state.loop_signal.stop(),
-            _ => {}
         })
         .map_err(|e| anyhow!("winit source: {e}"))?;
     Ok(())
