@@ -1,0 +1,21 @@
+[package]
+name = "kwm-compositor"
+description = "The kwm Wayland compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "kwm"
+path = "src/main.rs"
+
+[dependencies]
+kwm-layout.workspace = true
+kwm-anim.workspace = true
+kwm-config.workspace = true
+kwm-kde.workspace = true
+kwm-ipc.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.85"
+
+[workspace.dependencies]
+kwm-layout = { path = "crates/kwm-layout" }
+kwm-anim = { path = "crates/kwm-anim" }
+kwm-config = { path = "crates/kwm-config" }
+kwm-kde = { path = "crates/kwm-kde" }
+kwm-ipc = { path = "crates/kwm-ipc" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
