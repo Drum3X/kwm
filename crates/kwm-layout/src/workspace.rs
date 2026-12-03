@@ -1,31 +1,40 @@
 //! A workspace owns one layout per kind and switches between them while keeping the window
-//! order and focus. Windows that share a group in a layout (a column in scrolling) stay
-//! together, so there the order is kept as far as the groups allow. A layout left behind
-//! keeps its own state (column widths, master ratio) and gets it back when the workspace
-//! returns to it.
+//! order and focus. Windows that share a group in a layout (a column in scrolling, a row in
+//! strip) stay together, so there the order is kept as far as the groups allow. A layout
+//! left behind keeps its own state (column widths, master ratio) and gets it back when the
+//! workspace returns to it.
 
 use std::{fmt, str::FromStr};
 
-use crate::{Command, Layout, Master, Monocle, Placement, Rect, Scrolling, Settings, WindowId};
+use crate::{
+    Command, Dwindle, Layout, Master, Monocle, Placement, Rect, Scrolling, Settings, Strip,
+    WindowId,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LayoutKind {
     Scrolling,
+    Strip,
     Master,
+    Dwindle,
     Monocle,
 }
 
 impl LayoutKind {
-    pub const ALL: [LayoutKind; 3] = [
+    pub const ALL: [LayoutKind; 5] = [
         LayoutKind::Scrolling,
+        LayoutKind::Strip,
         LayoutKind::Master,
+        LayoutKind::Dwindle,
         LayoutKind::Monocle,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             LayoutKind::Scrolling => "scrolling",
+            LayoutKind::Strip => "strip",
             LayoutKind::Master => "master",
+            LayoutKind::Dwindle => "dwindle",
             LayoutKind::Monocle => "monocle",
         }
     }
@@ -33,7 +42,9 @@ impl LayoutKind {
     fn build(self, settings: Settings) -> Box<dyn Layout> {
         match self {
             LayoutKind::Scrolling => Box::new(Scrolling::new(settings)),
+            LayoutKind::Strip => Box::new(Strip::new(settings)),
             LayoutKind::Master => Box::new(Master::new(settings)),
+            LayoutKind::Dwindle => Box::new(Dwindle::new(settings)),
             LayoutKind::Monocle => Box::new(Monocle::new(settings)),
         }
     }
@@ -254,7 +265,9 @@ mod tests {
         ];
         let kind = prop_oneof![
             Just(LayoutKind::Scrolling),
+            Just(LayoutKind::Strip),
             Just(LayoutKind::Master),
+            Just(LayoutKind::Dwindle),
             Just(LayoutKind::Monocle)
         ];
         let cmd = prop_oneof![
@@ -264,6 +277,7 @@ mod tests {
             (-0.5f64..0.5).prop_map(Command::AdjustWidth),
             Just(Command::CycleWidth),
             Just(Command::Promote),
+            Just(Command::ToggleSplit),
             (-2i32..3).prop_map(Command::AdjustMasterCount),
             kind.prop_map(Command::SetLayout),
             (-1isize..2).prop_map(Command::CycleLayout),
@@ -313,14 +327,19 @@ mod tests {
 
                 let shown: Vec<_> = placements.iter().filter(|p| p.visible).collect();
                 for (i, a) in shown.iter().enumerate() {
-                    prop_assert!(a.rect.w >= 1.0 && a.rect.h >= 1.0);
+                    // Dwindle lets windows get thinner than a pixel rather than overlap.
+                    let min = if ws.kind() == LayoutKind::Dwindle { 0.0 } else { 1.0 };
+                    prop_assert!(a.rect.w >= min && a.rect.h >= min && a.rect.w > 0.0 && a.rect.h > 0.0);
                     for b in &shown[i + 1..] {
-                        prop_assert!(!a.rect.intersects(&b.rect), "{:?} overlaps {:?} in {}", a, b, ws.kind());
+                        let ow = a.rect.right().min(b.rect.right()) - a.rect.x.max(b.rect.x);
+                        let oh = a.rect.bottom().min(b.rect.bottom()) - a.rect.y.max(b.rect.y);
+                        prop_assert!(ow <= 1e-6 || oh <= 1e-6, "{:?} overlaps {:?} in {}", a, b, ws.kind());
                     }
                 }
-                // Columns keep windows that share one together, so only flat layouts are exact.
+                // Columns and rows keep windows that share one together, so there the order can
+                // differ.
                 if let Op::Cmd(Command::SetLayout(_) | Command::CycleLayout(_)) = op
-                    && ws.kind() != LayoutKind::Scrolling
+                    && !matches!(ws.kind(), LayoutKind::Scrolling | LayoutKind::Strip)
                 {
                     prop_assert_eq!(ws.windows(), before.clone(), "order changed on switching to {}", ws.kind());
                 }

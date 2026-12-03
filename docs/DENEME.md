@@ -128,6 +128,35 @@ Ayar dosyasında `[layout]` altında `default = "master"` yeni çalışma alanı
 
 Not: Bir sütunda üst üste duran pencereler scrolling'e dönünce yine birlikte durur; bu yüzden sıra orada yalnızca sütunların izin verdiği kadar korunur.
 
+### 2.2: dwindle ve strip
+
+İki layout daha eklendi; artık beş tane var:
+
+- **dwindle:** Her yeni pencere odaktaki pencerenin alanını ikiye böler. Alan genişse yan yana, uzunsa üst üste böler.
+- **strip:** oz-wm tarzı dikey şerit. Her pencere yeni bir satır olarak aşağı eklenir, görünüm odaktaki satırı takip eder. Bir satırda yan yana birden fazla pencere durabilir.
+
+| Tuş | Ne yapar |
+|---|---|
+| Alt+W | dwindle |
+| Alt+V | strip |
+| Alt+E | dwindle'da odaktaki pencerenin bulunduğu bölmeyi 90 derece çevirir (yan yana ↔ üst üste) |
+| Alt+- / Alt+= | dwindle'da odaktaki pencereyi küçültür / büyütür; strip'te satır yüksekliğini değiştirir |
+| Alt+[ / Alt+] | strip'te pencereyi üstteki / alttaki satıra katar; zaten paylaşıyorsa kendi satırına ayırır |
+| Alt+R / Alt+F | strip'te satır yüksekliğini hazır oranlar arasında değiştirir / tam yükseklik yapar |
+
+Yön tuşları (Alt+H/J/K/L) dwindle'da ekrandaki konuma göre en yakın pencereye gider; Alt+Ctrl+H/J/K/L (ya da Alt+Shift) o pencereyle yer değiştirir. strip'te Alt+J / Alt+K satırlar arasında, Alt+H / Alt+L aynı satırda gezinir.
+
+Alt+N ile sırayla geçiş artık şöyle: scrolling, strip, master, dwindle, monocle.
+
+Kontrol listesi:
+
+1. Üç Konsole aç, Alt+W ile dwindle'a geç. İlki solda, diğer ikisi sağda üst üste olmalı.
+2. Alt+E'ye bas; sağdaki iki pencere yan yana dönmeli. Alt+= ile odaktaki pencere büyümeli.
+3. Alt+H/J/K/L ile pencereler arasında gez; odak ekranda baktığın yöne gitmeli.
+4. Alt+V ile strip'e geç. Pencereler yarım yükseklikte satırlar olarak alt alta durmalı, en alttaki görünmeli.
+5. Alt+[ ile alttaki pencereyi üstteki satıra kat; ikisi yan yana durmalı. Alt+] ile ayır.
+6. Alt+R ile satır yüksekliğini değiştir.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

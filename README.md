@@ -2,7 +2,7 @@
 
 KDE Plasma için KWin'in yerine geçen, Rust ve Smithay ile yazılmış bir Wayland compositor. Workspace başına seçilen tiling düzenleri var: yatay kaydırma, dikey şerit, master-stack, dwindle ve monocle.
 
-Durum: Aşama 1 (Plasma içinde pencere olarak çalışan temel compositor) tamamlandı ve onaylandı. Aşama 2 sürüyor: scrolling, master ve monocle layout'ları anında değiştirilebiliyor. Denemek için: `nix run .` ve [docs/DENEME.md](docs/DENEME.md). Plan: [docs/ROADMAP.md](docs/ROADMAP.md), araştırma: [docs/research/](docs/research/README.md).
+Durum: Aşama 1 (Plasma içinde pencere olarak çalışan temel compositor) tamamlandı ve onaylandı. Aşama 2 sürüyor: beş layout (scrolling, strip, master, dwindle, monocle) var ve anında değiştirilebiliyor. Denemek için: `nix run .` ve [docs/DENEME.md](docs/DENEME.md). Plan: [docs/ROADMAP.md](docs/ROADMAP.md), araştırma: [docs/research/](docs/research/README.md).
 
 `kwm` geçici bir ad.
 

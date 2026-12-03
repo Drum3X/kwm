@@ -112,6 +112,16 @@ impl Kwm {
         }
     }
 
+    fn wait_for_window(&self, app_id: &str) {
+        wait_for(Duration::from_secs(10), || {
+            self.windows()
+                .iter()
+                .any(|w| w.app_id.as_deref() == Some(app_id))
+                .then_some(())
+        })
+        .unwrap_or_else(|| panic!("{app_id} never appeared"));
+    }
+
     fn spawn_client(&self, app_id: &str, color: &str) {
         self.action(&format!("spawn {CLIENT} --app-id {app_id} --color {color}"));
     }
@@ -351,4 +361,31 @@ fn bindings_work_from_the_keyboard_with_a_layout_toggle_option() {
     kwm.chord(&[ALT, KEY_S]);
     kwm.chord(&[ALT, KEY_H]);
     assert!(kwm.window("green").focused);
+}
+
+#[test]
+fn dwindle_and_strip_with_real_clients() {
+    let kwm = Kwm::start("dwindle", "[layout]\ndefault = \"dwindle\"\n");
+    for (id, color) in [("red", "ff0000"), ("green", "00ff00"), ("blue", "0000ff")] {
+        kwm.spawn_client(id, color);
+        kwm.wait_for_window(id);
+    }
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.expect_geometry("green", (644, 8, 628, 348));
+    kwm.expect_geometry("blue", (644, 364, 628, 348));
+    kwm.wait_for_pixels(&[((320, 360), RED), ((960, 180), GREEN), ((960, 540), BLUE)]);
+
+    kwm.action("toggle-split");
+    kwm.expect_geometry("green", (644, 8, 310, 704));
+    kwm.expect_geometry("blue", (962, 8, 310, 704));
+
+    // Half-height rows, scrolled down to the focused (newest) row.
+    kwm.action("set-layout strip");
+    kwm.expect_geometry("green", (8, 8, 1264, 348));
+    kwm.expect_geometry("blue", (8, 364, 1264, 348));
+    assert!(!kwm.window("red").visible);
+    kwm.action("consume-or-expel-up");
+    kwm.expect_geometry("green", (8, 364, 628, 348));
+    kwm.expect_geometry("blue", (644, 364, 628, 348));
+    kwm.wait_for_pixels(&[((640, 180), RED), ((320, 540), GREEN), ((960, 540), BLUE)]);
 }

@@ -320,7 +320,7 @@ impl State {
             let (x0, y0) = (p.rect.x.round() as i32, p.rect.y.round() as i32);
             let x1 = p.rect.right().round() as i32;
             let y1 = p.rect.bottom().round() as i32;
-            let size = Size::from((x1 - x0, y1 - y0));
+            let size = Size::from(((x1 - x0).max(1), (y1 - y0).max(1)));
             if let Some(toplevel) = window.toplevel() {
                 toplevel.with_pending_state(|s| {
                     s.size = Some(size);

@@ -21,7 +21,7 @@ gap = 8
 outer_gap = 8
 preset_widths = [0.33333, 0.5, 0.66667]
 default_width = 0.5
-# Layout of a new workspace: "scrolling", "master" or "monocle".
+# Layout of a new workspace: "scrolling", "strip", "master", "dwindle" or "monocle".
 default = "scrolling"
 # Master layout: share of the width for the master area, and how many windows it holds.
 master_ratio = 0.55
@@ -61,12 +61,16 @@ master_count = 1
 "Mod+Minus" = "adjust-width -0.1"
 "Mod+Equal" = "adjust-width +0.1"
 
-# Layouts. In the master layout Mod+Minus / Mod+Equal change the master width.
+# Layouts. Mod+Minus / Mod+Equal change the master width in master and the focused split in
+# dwindle; in strip they change the row height. Mod+E turns the focused split in dwindle.
 "Mod+N" = "next-layout"
 "Mod+Ctrl+N" = "previous-layout"
 "Mod+S" = "set-layout scrolling"
 "Mod+T" = "set-layout master"
+"Mod+V" = "set-layout strip"
 "Mod+M" = "set-layout monocle"
+"Mod+W" = "set-layout dwindle"
 "Mod+P" = "promote"
 "Mod+I" = "master-count +1"
 "Mod+D" = "master-count -1"
+"Mod+E" = "toggle-split"
