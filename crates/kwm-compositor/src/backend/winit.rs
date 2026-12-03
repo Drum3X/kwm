@@ -4,13 +4,9 @@ use anyhow::anyhow;
 use smithay::{
     backend::{
         egl::EGLDevice,
-        renderer::{
-            ImportDma, damage::OutputDamageTracker, element::surface::WaylandSurfaceRenderElement,
-            gles::GlesRenderer,
-        },
+        renderer::{ImportDma, damage::OutputDamageTracker, gles::GlesRenderer},
         winit::{self, WinitEvent, WinitGraphicsBackend},
     },
-    desktop::space::render_output,
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::calloop::EventLoop,
     utils::Transform,
@@ -113,6 +109,8 @@ impl State {
         let Backend::Winit(data) = &mut self.backend else {
             return;
         };
+        let elements =
+            crate::render::output_elements(data.backend.renderer(), &self.space, &data.output);
         let rendered = {
             let (renderer, mut framebuffer) = match data.backend.bind() {
                 Ok(b) => b,
@@ -121,17 +119,8 @@ impl State {
                     return;
                 }
             };
-            render_output::<_, WaylandSurfaceRenderElement<GlesRenderer>, _, _>(
-                &data.output,
-                renderer,
-                &mut framebuffer,
-                1.0,
-                0,
-                [&self.space],
-                &[],
-                &mut data.damage_tracker,
-                CLEAR_COLOR,
-            )
+            data.damage_tracker
+                .render_output(renderer, &mut framebuffer, 0, &elements, CLEAR_COLOR)
         };
         match rendered {
             Ok(result) => {

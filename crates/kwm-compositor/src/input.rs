@@ -14,11 +14,11 @@ use smithay::{
 
 use crate::state::{ResolvedBind, State};
 
-fn matches(bind: &ResolvedBind, mods: &ModifiersState, sym: Keysym) -> bool {
-    bind.ctrl == mods.ctrl
-        && bind.alt == mods.alt
-        && bind.shift == mods.shift
-        && bind.logo == mods.logo
+fn matches(bind: &ResolvedBind, mods: &ModifiersState, held: HeldMods, sym: Keysym) -> bool {
+    bind.ctrl == (mods.ctrl || held.ctrl)
+        && bind.alt == (mods.alt || held.alt)
+        && bind.shift == (mods.shift || held.shift)
+        && bind.logo == (mods.logo || held.logo)
         && bind.keysym == sym
 }
 
@@ -105,6 +105,17 @@ impl State {
         let key_state = event.state();
         let raw: u32 = keycode.raw();
         let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
+        let pressed = keyboard.pressed_keys();
+        if key_state == KeyState::Pressed && pressed.is_empty() {
+            self.chord_layout = Some(
+                keyboard.with_xkb_state(self, |ctx| ctx.xkb().lock().unwrap().active_layout()),
+            );
+        }
+        let held = self
+            .us_keymap
+            .as_ref()
+            .map(|k| held_mods(k, pressed))
+            .unwrap_or_default();
         let action = keyboard.input::<Option<Action>, _>(
             self,
             keycode,
@@ -132,7 +143,8 @@ impl State {
                     .flatten()
                     .flatten();
                 let hit = state.binds.iter().find(|b| {
-                    matches(b, mods, sym) || us_sym.is_some_and(|us| matches(b, mods, us))
+                    matches(b, mods, held, sym)
+                        || us_sym.is_some_and(|us| matches(b, mods, held, us))
                 });
                 match hit {
                     Some(bind) => {
@@ -144,8 +156,51 @@ impl State {
             },
         );
         if let Some(Some(action)) = action {
+            self.restore_chord_layout();
             self.run_action(action);
         }
+    }
+}
+
+/// Modifier keys that are physically held, read by their US-layout position. xkb options such as
+/// `grp:alt_shift_toggle` turn Shift (or Alt) into a layout switch while the other is held, so
+/// the xkb modifier state alone would never see Alt+Shift. Right Alt is left out: it is AltGr
+/// on most non-US layouts.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct HeldMods {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub logo: bool,
+}
+
+fn held_mods(keymap: &xkb::Keymap, keys: impl IntoIterator<Item = xkb::Keycode>) -> HeldMods {
+    let mut held = HeldMods::default();
+    for code in keys {
+        match us_sym(keymap, code) {
+            Some(Keysym::Control_L | Keysym::Control_R) => held.ctrl = true,
+            Some(Keysym::Alt_L) => held.alt = true,
+            Some(Keysym::Shift_L | Keysym::Shift_R) => held.shift = true,
+            Some(Keysym::Super_L | Keysym::Super_R) => held.logo = true,
+            _ => {}
+        }
+    }
+    held
+}
+
+impl State {
+    /// A binding pressed as Alt+Shift+key also toggled the layout on the way; undo that.
+    fn restore_chord_layout(&mut self) {
+        let Some(layout) = self.chord_layout.take() else {
+            return;
+        };
+        let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
+        keyboard.with_xkb_state(self, |mut ctx| {
+            let current = ctx.xkb().lock().unwrap().active_layout();
+            if current != layout {
+                ctx.set_layout(layout);
+            }
+        });
     }
 }
 
@@ -179,5 +234,37 @@ mod tests {
             Some(Keysym::bracketleft)
         );
         assert_eq!(us_sym(&us, xkb::Keycode::new(35 + 8)), Some(Keysym::h));
+    }
+
+    #[test]
+    fn alt_shift_survives_a_layout_toggle_option() {
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let keymap = xkb::Keymap::new_from_names(
+            &context,
+            "",
+            "pc104",
+            "tr,us",
+            "",
+            Some("grp:alt_shift_toggle".into()),
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        )
+        .expect("xkb data for tr,us");
+        let mut state = xkb::State::new(&keymap);
+        let (lalt, lshift, ralt) = (
+            xkb::Keycode::new(56 + 8),
+            xkb::Keycode::new(42 + 8),
+            xkb::Keycode::new(100 + 8),
+        );
+        state.update_key(lalt, xkb::KeyDirection::Down);
+        state.update_key(lshift, xkb::KeyDirection::Down);
+        assert!(
+            !state.mod_name_is_active(xkb::MOD_NAME_SHIFT, xkb::STATE_MODS_EFFECTIVE),
+            "xkb no longer eats Shift here; the workaround may be unneeded"
+        );
+
+        let us = us_keymap().unwrap();
+        let held = held_mods(&us, [lalt, lshift]);
+        assert!(held.alt && held.shift && !held.ctrl && !held.logo);
+        assert_eq!(held_mods(&us, [ralt]), HeldMods::default());
     }
 }

@@ -1,5 +1,6 @@
 //! A Wayland window filled with one colour, redrawn at whatever size the compositor asks for.
-//! Usage: kwm-test-client [--app-id ID] [--title TITLE] [--color RRGGBB]
+//! Usage: kwm-test-client [--app-id ID] [--title TITLE] [--color RRGGBB] [--popup RRGGBB]
+//! `--popup` opens a 200x100 popup of that colour just past the right edge of the window.
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -8,14 +9,17 @@ use smithay_client_toolkit::{
     reexports::client::{
         Connection, QueueHandle,
         globals::registry_queue_init,
+        protocol::wl_surface::WlSurface,
         protocol::{wl_output, wl_shm, wl_surface},
     },
+    reexports::protocols::xdg::shell::client::xdg_positioner,
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     shell::{
         WaylandSurface,
         xdg::{
-            XdgShell,
+            XdgPositioner, XdgShell, XdgSurface,
+            popup::{Popup, PopupConfigure, PopupHandler},
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
         },
     },
@@ -29,6 +33,10 @@ struct App {
     pool: SlotPool,
     window: Window,
     color: u32,
+    compositor: CompositorState,
+    xdg: XdgShell,
+    popup_color: Option<u32>,
+    popup: Option<Popup>,
     exit: bool,
 }
 
@@ -36,17 +44,15 @@ fn main() {
     let mut app_id = "kwm-test-client".to_string();
     let mut title = "kwm test client".to_string();
     let mut color = 0xff_80_80_80u32;
+    let mut popup_color = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args.next().unwrap_or_default();
         match arg.as_str() {
             "--app-id" => app_id = value,
             "--title" => title = value,
-            "--color" => {
-                color = 0xff00_0000
-                    | u32::from_str_radix(value.trim_start_matches('#'), 16)
-                        .expect("--color takes RRGGBB")
-            }
+            "--color" => color = parse_color(&value),
+            "--popup" => popup_color = Some(parse_color(&value)),
             _ => panic!("unknown argument {arg}"),
         }
     }
@@ -75,6 +81,10 @@ fn main() {
         pool,
         window,
         color,
+        compositor,
+        xdg,
+        popup_color,
+        popup: None,
         exit: false,
     };
     while !app.exit {
@@ -84,8 +94,18 @@ fn main() {
     }
 }
 
+fn parse_color(s: &str) -> u32 {
+    0xff00_0000 | u32::from_str_radix(s.trim_start_matches('#'), 16).expect("colours are RRGGBB")
+}
+
 impl App {
     fn draw(&mut self, width: u32, height: u32) {
+        let surface = self.window.wl_surface().clone();
+        self.fill(&surface, width, height, self.color);
+        self.window.commit();
+    }
+
+    fn fill(&mut self, surface: &WlSurface, width: u32, height: u32, color: u32) {
         let stride = width as i32 * 4;
         let (buffer, canvas) = self
             .pool
@@ -96,14 +116,30 @@ impl App {
                 wl_shm::Format::Argb8888,
             )
             .expect("buffer");
-        let px = self.color.to_le_bytes();
+        let px = color.to_le_bytes();
         for chunk in canvas.chunks_exact_mut(4) {
             chunk.copy_from_slice(&px);
         }
-        let surface = self.window.wl_surface();
         surface.damage_buffer(0, 0, width as i32, height as i32);
         buffer.attach_to(surface).expect("attach");
-        self.window.commit();
+    }
+
+    fn open_popup(&mut self, qh: &QueueHandle<Self>, width: i32, height: i32) {
+        let positioner = XdgPositioner::new(&self.xdg).expect("positioner");
+        positioner.set_size(200, 100);
+        positioner.set_anchor_rect(0, 0, width, height);
+        positioner.set_anchor(xdg_positioner::Anchor::Right);
+        positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+        let popup = Popup::new(
+            self.window.xdg_surface(),
+            &positioner,
+            qh,
+            &self.compositor,
+            &self.xdg,
+        )
+        .expect("popup");
+        popup.wl_surface().commit();
+        self.popup = Some(popup);
     }
 }
 
@@ -115,7 +151,7 @@ impl WindowHandler for App {
     fn configure(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         _: &Window,
         configure: WindowConfigure,
         _: u32,
@@ -123,6 +159,29 @@ impl WindowHandler for App {
         let w = configure.new_size.0.map_or(300, |v| v.get());
         let h = configure.new_size.1.map_or(200, |v| v.get());
         self.draw(w, h);
+        let sized = configure.new_size.0.is_some() && configure.new_size.1.is_some();
+        if sized && self.popup_color.is_some() && self.popup.is_none() {
+            self.open_popup(qh, w as i32, h as i32);
+        }
+    }
+}
+
+impl PopupHandler for App {
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        popup: &Popup,
+        config: PopupConfigure,
+    ) {
+        let color = self.popup_color.unwrap_or(self.color);
+        let surface = popup.wl_surface().clone();
+        self.fill(&surface, config.width as u32, config.height as u32, color);
+        surface.commit();
+    }
+
+    fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Popup) {
+        self.popup = None;
     }
 }
 

@@ -31,7 +31,10 @@ impl Kwm {
             .env("XDG_CONFIG_HOME", dir.join("cfg"))
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
-            .env("RUST_LOG", "warn")
+            .env(
+                "RUST_LOG",
+                std::env::var("KWM_TEST_LOG").unwrap_or("warn".into()),
+            )
             .spawn()
             .expect("start kwm");
         let socket = wait_for(Duration::from_secs(10), || {
@@ -70,13 +73,19 @@ impl Kwm {
             .unwrap_or_else(|| panic!("no window {app_id}"))
     }
 
-    /// Waits until the client has taken the size and place the layout gave it.
+    /// Waits until the window exists and has taken the size and place the layout gave it.
     fn expect_geometry(&self, app_id: &str, want: (i32, i32, i32, i32)) {
         let got = || {
-            let w = self.window(app_id);
-            (w.x, w.y, w.width, w.height)
+            self.windows()
+                .into_iter()
+                .find(|w| w.app_id.as_deref() == Some(app_id))
+                .map(|w| (w.x, w.y, w.width, w.height))
         };
-        if wait_for(Duration::from_secs(10), || (got() == want).then_some(())).is_none() {
+        if wait_for(Duration::from_secs(10), || {
+            (got() == Some(want)).then_some(())
+        })
+        .is_none()
+        {
             panic!("{app_id}: want {want:?}, got {:?}", got());
         }
     }
@@ -223,4 +232,23 @@ fn bad_requests_get_errors() {
 
 fn close(a: [u8; 3], b: [u8; 3]) -> bool {
     a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2)
+}
+
+#[test]
+fn popups_draw_over_neighbouring_windows() {
+    let kwm = Kwm::start("popup", "");
+    kwm.action(&format!(
+        "spawn {CLIENT} --app-id left --color ff0000 --popup ffff00"
+    ));
+    kwm.expect_geometry("left", (8, 8, 628, 704));
+    kwm.spawn_client("right", "0000ff");
+    kwm.expect_geometry("right", (644, 8, 628, 704));
+
+    // The popup hangs off the middle of left's right edge (x 636..836, y 360..460) and so
+    // covers part of the right window, which was mapped later.
+    kwm.wait_for_pixels(&[
+        ((740, 410), [255, 255, 0]),
+        ((900, 410), BLUE),
+        ((320, 410), RED),
+    ]);
 }

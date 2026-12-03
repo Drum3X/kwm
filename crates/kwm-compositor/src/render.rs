@@ -6,18 +6,73 @@ use smithay::{
         allocator::Fourcc,
         renderer::{
             Bind, ExportMem, ImportAll, Offscreen, Renderer, Texture, TextureMapping,
-            damage::OutputDamageTracker, element::surface::WaylandSurfaceRenderElement,
+            damage::OutputDamageTracker,
+            element::{
+                Kind,
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            },
         },
     },
-    desktop::{Space, Window, space::render_output},
+    desktop::{PopupManager, Space, Window},
     output::Output,
-    utils::{Rectangle, Size},
+    utils::{Rectangle, Scale, Size},
 };
 
 use crate::{
     backend::{Backend, winit::CLEAR_COLOR},
     state::State,
 };
+
+/// Everything visible on `output`, front to back. Popups come first so that a menu reaching
+/// past its own window is drawn over the neighbouring windows instead of under them.
+pub fn output_elements<R>(
+    renderer: &mut R,
+    space: &Space<Window>,
+    output: &Output,
+) -> Vec<WaylandSurfaceRenderElement<R>>
+where
+    R: Renderer + ImportAll,
+    R::TextureId: Clone + Texture + 'static,
+{
+    let output_loc = space
+        .output_geometry(output)
+        .map(|g| g.loc)
+        .unwrap_or_default();
+    let scale = Scale::from(output.current_scale().fractional_scale());
+    let mut popups = Vec::new();
+    let mut windows = Vec::new();
+    let stack: Vec<&Window> = space.elements().collect();
+    for window in stack.into_iter().rev() {
+        let (Some(loc), Some(toplevel)) = (space.element_location(window), window.toplevel())
+        else {
+            continue;
+        };
+        let geo = window.geometry();
+        let location = (loc - geo.loc - output_loc).to_physical_precise_round(scale);
+        let surface = toplevel.wl_surface();
+        for (popup, offset) in PopupManager::popups_for_surface(surface) {
+            let offset = (geo.loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
+            popups.extend(render_elements_from_surface_tree(
+                renderer,
+                popup.wl_surface(),
+                location + offset,
+                scale,
+                1.0,
+                Kind::Unspecified,
+            ));
+        }
+        windows.extend(render_elements_from_surface_tree(
+            renderer,
+            surface,
+            location,
+            scale,
+            1.0,
+            Kind::Unspecified,
+        ));
+    }
+    popups.extend(windows);
+    popups
+}
 
 impl State {
     pub fn screenshot(&mut self, path: &Path) -> anyhow::Result<()> {
@@ -49,10 +104,6 @@ where
     R: Renderer + ImportAll + Offscreen<T> + Bind<T> + ExportMem,
     R::TextureId: Clone + Texture + 'static,
     R::Error: Send + Sync + 'static,
-    Window: smithay::backend::renderer::element::AsRenderElements<
-            R,
-            RenderElement = WaylandSurfaceRenderElement<R>,
-        >,
 {
     let mode = output
         .current_mode()
@@ -61,20 +112,12 @@ where
     let mut buffer = renderer
         .create_buffer(Fourcc::Abgr8888, size)
         .context("creating the offscreen buffer")?;
+    let elements = output_elements(renderer, space, output);
     let mut framebuffer = renderer.bind(&mut buffer).context("binding the buffer")?;
     let mut tracker = OutputDamageTracker::new(mode.size, 1.0, smithay::utils::Transform::Normal);
-    render_output::<_, WaylandSurfaceRenderElement<R>, _, _>(
-        output,
-        renderer,
-        &mut framebuffer,
-        1.0,
-        0,
-        [space],
-        &[],
-        &mut tracker,
-        CLEAR_COLOR,
-    )
-    .map_err(|e| anyhow!("rendering: {e:?}"))?;
+    tracker
+        .render_output(renderer, &mut framebuffer, 0, &elements, CLEAR_COLOR)
+        .map_err(|e| anyhow!("rendering: {e:?}"))?;
     let mapping = renderer
         .copy_framebuffer(&framebuffer, Rectangle::from_size(size), Fourcc::Abgr8888)
         .context("reading the buffer")?;

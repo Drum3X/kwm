@@ -35,6 +35,8 @@ Plasma'nın içinde "kwm" adlı yeni bir pencere açılır. İçi boş ve koyu g
 
 Fareyle bir pencereye tıklamak da o pencereyi odaklar.
 
+Alt+Shift ile başlayan kısayollar, Alt+Shift dil değiştirme ayarı açıkken de çalışır; kwm kendi içindeki dili kısayoldan sonra eski haline getirir. Ancak dışarıdaki Plasma da aynı tuşları gördüğü için onun dili her seferinde değişir. Bu yalnızca iç içe denemede olur; kwm tek başına oturum olduğunda değiştirici tuş Meta olacağı için çakışma kalmaz.
+
 ### Kontrol listesi
 
 1. Alt+Enter ile üç Konsole aç. Her biri sağa yeni bir sütun olarak açılmalı; üçüncüsü açılınca görünüm sağa kaymalı.
@@ -54,6 +56,7 @@ Fareyle bir pencereye tıklamak da o pencereyi odaklar.
 - Tek layout var: kaydırmalı. Diğerleri Aşama 2'de.
 - X11 uygulamaları açılmıyor (Aşama 3, xwayland-satellite).
 - Fare imleci içerideki uygulamaya göre değişmiyor.
+- İç içe çalışırken Alt+Shift kısayolları dışarıdaki Plasma'nın klavye dilini de değiştiriyor (yukarıya bakın).
 - Config dosyası değişince kendiliğinden yeniden okunmuyor; `kwm msg action reload-config` gerekiyor (Aşama 2).
 
 ### Ayarlar

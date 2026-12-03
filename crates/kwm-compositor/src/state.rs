@@ -86,6 +86,7 @@ pub struct State {
     /// US layout, to match bindings by key position when the active layout gives a
     /// non-Latin symbol (e.g. `ğ` where US has `[`).
     pub us_keymap: Option<xkb::Keymap>,
+    pub chord_layout: Option<smithay::input::keyboard::Layout>,
 
     pub layout: Scrolling,
     pub windows: HashMap<WindowId, Window>,
@@ -196,6 +197,7 @@ impl State {
             binds: Vec::new(),
             suppressed_keys: HashSet::new(),
             us_keymap: crate::input::us_keymap(),
+            chord_layout: None,
             layout,
             windows: HashMap::new(),
             placements: Vec::new(),
