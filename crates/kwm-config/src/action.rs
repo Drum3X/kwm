@@ -1,0 +1,134 @@
+use std::{fmt, str::FromStr};
+
+use kwm_layout::{Command, Direction};
+
+/// Something a key binding or `kwm msg action` can do.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Spawn(Vec<String>),
+    CloseWindow,
+    Quit,
+    ReloadConfig,
+    Layout(Command),
+}
+
+impl FromStr for Action {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let s = s.trim();
+        let (name, arg) = match s.split_once(char::is_whitespace) {
+            Some((n, a)) => (n, Some(a.trim())),
+            None => (s, None),
+        };
+        let no_arg = |a: Action| match arg {
+            None => Ok(a),
+            Some(_) => Err(format!("{name:?} takes no argument")),
+        };
+        let layout = |c: Command| no_arg(Action::Layout(c));
+        use Direction::*;
+        match name {
+            "spawn" => {
+                let argv = arg
+                    .and_then(shlex::split)
+                    .filter(|v| !v.is_empty())
+                    .ok_or("spawn needs a command")?;
+                Ok(Action::Spawn(argv))
+            }
+            "close-window" => no_arg(Action::CloseWindow),
+            "quit" => no_arg(Action::Quit),
+            "reload-config" => no_arg(Action::ReloadConfig),
+            "focus-left" => layout(Command::Focus(Left)),
+            "focus-right" => layout(Command::Focus(Right)),
+            "focus-up" => layout(Command::Focus(Up)),
+            "focus-down" => layout(Command::Focus(Down)),
+            "move-left" => layout(Command::Move(Left)),
+            "move-right" => layout(Command::Move(Right)),
+            "move-up" => layout(Command::Move(Up)),
+            "move-down" => layout(Command::Move(Down)),
+            "consume-or-expel-left" => layout(Command::ConsumeOrExpel(Left)),
+            "consume-or-expel-right" => layout(Command::ConsumeOrExpel(Right)),
+            "cycle-width" => layout(Command::CycleWidth),
+            "toggle-full-width" => layout(Command::ToggleFullWidth),
+            "center-focused" => layout(Command::CenterFocused),
+            "focus-first" => layout(Command::FocusFirst),
+            "focus-last" => layout(Command::FocusLast),
+            "adjust-width" => {
+                let delta: f64 = arg
+                    .ok_or("adjust-width needs a value such as +0.1")?
+                    .parse()
+                    .map_err(|_| "adjust-width needs a number such as +0.1 or -0.1")?;
+                Ok(Action::Layout(Command::AdjustWidth(delta)))
+            }
+            _ => Err(format!("unknown action {name:?}")),
+        }
+    }
+}
+
+impl fmt::Display for Action {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use Direction::*;
+        let dir = |d: &Direction| match d {
+            Left => "left",
+            Right => "right",
+            Up => "up",
+            Down => "down",
+        };
+        match self {
+            Action::Spawn(argv) => write!(
+                f,
+                "spawn {}",
+                shlex::try_join(argv.iter().map(String::as_str)).unwrap_or_default()
+            ),
+            Action::CloseWindow => f.write_str("close-window"),
+            Action::Quit => f.write_str("quit"),
+            Action::ReloadConfig => f.write_str("reload-config"),
+            Action::Layout(c) => match c {
+                Command::Focus(d) => write!(f, "focus-{}", dir(d)),
+                Command::Move(d) => write!(f, "move-{}", dir(d)),
+                Command::ConsumeOrExpel(d) => write!(f, "consume-or-expel-{}", dir(d)),
+                Command::CycleWidth => f.write_str("cycle-width"),
+                Command::AdjustWidth(v) => write!(f, "adjust-width {v:+}"),
+                Command::ToggleFullWidth => f.write_str("toggle-full-width"),
+                Command::CenterFocused => f.write_str("center-focused"),
+                Command::FocusFirst => f.write_str("focus-first"),
+                Command::FocusLast => f.write_str("focus-last"),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        for s in [
+            "spawn foot --title 'a b'",
+            "close-window",
+            "quit",
+            "reload-config",
+            "focus-left",
+            "move-down",
+            "consume-or-expel-right",
+            "cycle-width",
+            "adjust-width -0.1",
+            "toggle-full-width",
+            "center-focused",
+            "focus-first",
+            "focus-last",
+        ] {
+            let a: Action = s.parse().unwrap();
+            let again: Action = a.to_string().parse().unwrap();
+            assert_eq!(a, again, "{s}");
+        }
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        assert!("spawn".parse::<Action>().is_err());
+        assert!("quit now".parse::<Action>().is_err());
+        assert!("adjust-width lots".parse::<Action>().is_err());
+    }
+}

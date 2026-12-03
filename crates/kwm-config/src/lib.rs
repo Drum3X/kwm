@@ -1,1 +1,329 @@
-//! Config file, schema and hot reload.
+//! Config file, schema and defaults.
+
+mod action;
+
+use std::{collections::BTreeMap, fmt, path::Path};
+
+pub use action::Action;
+use serde::Deserialize;
+
+const DEFAULT: &str = include_str!("default.toml");
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    pub startup: Vec<Vec<String>>,
+    pub mod_key: ModKey,
+    pub keyboard: Keyboard,
+    pub layout: kwm_layout::Settings,
+    pub binds: Vec<Bind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModKey {
+    Auto,
+    Super,
+    Alt,
+    Ctrl,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keyboard {
+    pub layout: String,
+    pub variant: String,
+    pub options: String,
+    pub repeat_delay: i32,
+    pub repeat_rate: i32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub super_: bool,
+    /// The configurable "Mod" key, resolved by the compositor.
+    pub mod_: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bind {
+    pub mods: Mods,
+    /// XKB keysym name, matched case-insensitively.
+    pub key: String,
+    pub action: Action,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error(String);
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawConfig {
+    startup: Option<Vec<String>>,
+    mod_key: Option<String>,
+    input: Option<RawInput>,
+    layout: Option<RawLayout>,
+    binds: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawInput {
+    keyboard: Option<RawKeyboard>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawKeyboard {
+    layout: Option<String>,
+    variant: Option<String>,
+    options: Option<String>,
+    repeat_delay: Option<i32>,
+    repeat_rate: Option<i32>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawLayout {
+    gap: Option<f64>,
+    outer_gap: Option<f64>,
+    preset_widths: Option<Vec<f64>>,
+    default_width: Option<f64>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self::parse("").expect("built-in default config is valid")
+    }
+}
+
+impl Config {
+    /// Parses a user config and merges it over the built-in defaults.
+    pub fn parse(user: &str) -> Result<Self, Error> {
+        let base: RawConfig =
+            toml::from_str(DEFAULT).map_err(|e| Error(format!("built-in config: {e}")))?;
+        let user: RawConfig = toml::from_str(user).map_err(|e| Error(e.to_string()))?;
+        merge(base, user)
+    }
+
+    /// Reads `path`; a missing file gives the defaults.
+    pub fn load(path: &Path) -> Result<Self, Error> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text).map_err(|e| Error(format!("{}: {e}", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(Error(format!("{}: {e}", path.display()))),
+        }
+    }
+
+    /// `$XDG_CONFIG_HOME/kwm/config.toml`, falling back to `~/.config`.
+    pub fn default_path() -> Option<std::path::PathBuf> {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".config")))?;
+        Some(base.join("kwm").join("config.toml"))
+    }
+}
+
+fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
+    let startup = user.startup.or(base.startup).unwrap_or_default();
+    let startup = startup
+        .iter()
+        .map(|s| shlex::split(s).ok_or_else(|| Error(format!("startup: cannot parse {s:?}"))))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mod_key = match user.mod_key.or(base.mod_key).as_deref() {
+        None | Some("auto") => ModKey::Auto,
+        Some("super") => ModKey::Super,
+        Some("alt") => ModKey::Alt,
+        Some("ctrl") => ModKey::Ctrl,
+        Some(other) => return Err(Error(format!("mod_key: unknown value {other:?}"))),
+    };
+
+    let bk = base.input.and_then(|i| i.keyboard).unwrap_or_default();
+    let uk = user.input.and_then(|i| i.keyboard).unwrap_or_default();
+    let keyboard = Keyboard {
+        layout: uk.layout.or(bk.layout).unwrap_or_default(),
+        variant: uk.variant.or(bk.variant).unwrap_or_default(),
+        options: uk.options.or(bk.options).unwrap_or_default(),
+        repeat_delay: uk.repeat_delay.or(bk.repeat_delay).unwrap_or(600),
+        repeat_rate: uk.repeat_rate.or(bk.repeat_rate).unwrap_or(25),
+    };
+
+    let bl = base.layout.unwrap_or_default();
+    let ul = user.layout.unwrap_or_default();
+    let defaults = kwm_layout::Settings::default();
+    let layout = kwm_layout::Settings {
+        gap: ul.gap.or(bl.gap).unwrap_or(defaults.gap),
+        outer_gap: ul.outer_gap.or(bl.outer_gap).unwrap_or(defaults.outer_gap),
+        preset_widths: ul
+            .preset_widths
+            .or(bl.preset_widths)
+            .unwrap_or(defaults.preset_widths),
+        default_width: ul
+            .default_width
+            .or(bl.default_width)
+            .unwrap_or(defaults.default_width),
+    };
+    if layout.gap < 0.0 || layout.outer_gap < 0.0 {
+        return Err(Error("layout: gaps cannot be negative".into()));
+    }
+    let share = |v: f64| v > 0.0 && v <= 1.0;
+    if !share(layout.default_width) || !layout.preset_widths.iter().all(|w| share(*w)) {
+        return Err(Error(
+            "layout: widths are shares of the screen, between 0 and 1".into(),
+        ));
+    }
+
+    let mut binds: BTreeMap<(Mods, String), Action> = BTreeMap::new();
+    for (key, action) in base
+        .binds
+        .unwrap_or_default()
+        .into_iter()
+        .chain(user.binds.unwrap_or_default())
+    {
+        let (mods, keysym) = parse_key(&key)?;
+        let id = (mods, keysym.to_lowercase());
+        if action.trim() == "none" {
+            binds.remove(&id);
+            continue;
+        }
+        let action = action
+            .parse::<Action>()
+            .map_err(|e| Error(format!("binds.{key:?}: {e}")))?;
+        binds.insert(id, action);
+    }
+    let binds = binds
+        .into_iter()
+        .map(|((mods, key), action)| Bind { mods, key, action })
+        .collect();
+
+    Ok(Config {
+        startup,
+        mod_key,
+        keyboard,
+        layout,
+        binds,
+    })
+}
+
+impl PartialOrd for Mods {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Mods {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let key = |m: &Mods| (m.ctrl, m.alt, m.shift, m.super_, m.mod_);
+        key(self).cmp(&key(other))
+    }
+}
+
+fn parse_key(spec: &str) -> Result<(Mods, String), Error> {
+    let mut mods = Mods::default();
+    let mut parts: Vec<&str> = spec.split('+').map(str::trim).collect();
+    let key = parts.pop().filter(|k| !k.is_empty());
+    let Some(key) = key else {
+        return Err(Error(format!("binds: {spec:?} has no key")));
+    };
+    for m in parts {
+        match m.to_ascii_lowercase().as_str() {
+            "mod" => mods.mod_ = true,
+            "super" | "meta" | "win" => mods.super_ = true,
+            "alt" => mods.alt = true,
+            "ctrl" | "control" => mods.ctrl = true,
+            "shift" => mods.shift = true,
+            _ => return Err(Error(format!("binds: unknown modifier {m:?} in {spec:?}"))),
+        }
+    }
+    Ok((mods, key.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kwm_layout::{Command, Direction};
+
+    fn bind<'a>(c: &'a Config, mods: Mods, key: &str) -> Option<&'a Action> {
+        c.binds
+            .iter()
+            .find(|b| b.mods == mods && b.key == key)
+            .map(|b| &b.action)
+    }
+
+    const MOD: Mods = Mods {
+        ctrl: false,
+        alt: false,
+        shift: false,
+        super_: false,
+        mod_: true,
+    };
+
+    #[test]
+    fn defaults_parse() {
+        let c = Config::default();
+        assert_eq!(c.mod_key, ModKey::Auto);
+        assert_eq!(c.layout.gap, 8.0);
+        assert_eq!(
+            bind(&c, MOD, "h"),
+            Some(&Action::Layout(Command::Focus(Direction::Left)))
+        );
+        assert_eq!(
+            bind(&c, MOD, "return"),
+            Some(&Action::Spawn(vec!["konsole".into()]))
+        );
+    }
+
+    #[test]
+    fn user_values_override_and_none_removes() {
+        let c = Config::parse(
+            r#"
+            mod_key = "super"
+            startup = ["foot --server", "sh -c 'echo hi'"]
+            [layout]
+            gap = 0
+            [input.keyboard]
+            layout = "tr"
+            [binds]
+            "Mod+Return" = "spawn foot"
+            "Mod+Q" = "none"
+            "Super+Ctrl+X" = "quit"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(c.mod_key, ModKey::Super);
+        assert_eq!(c.layout.gap, 0.0);
+        assert_eq!(c.layout.outer_gap, 8.0);
+        assert_eq!(c.keyboard.layout, "tr");
+        assert_eq!(c.startup[1], vec!["sh", "-c", "echo hi"]);
+        assert_eq!(
+            bind(&c, MOD, "return"),
+            Some(&Action::Spawn(vec!["foot".into()]))
+        );
+        assert_eq!(bind(&c, MOD, "q"), None);
+        let sx = Mods {
+            super_: true,
+            ctrl: true,
+            ..Mods::default()
+        };
+        assert_eq!(bind(&c, sx, "x"), Some(&Action::Quit));
+    }
+
+    #[test]
+    fn errors_are_reported() {
+        assert!(Config::parse("nonsense = 1").is_err());
+        assert!(Config::parse("[binds]\n\"Mod+Q\" = \"fly\"").is_err());
+        assert!(Config::parse("[binds]\n\"Hyper+Q\" = \"quit\"").is_err());
+        assert!(Config::parse("[layout]\ndefault_width = 2").is_err());
+        assert!(Config::parse("mod_key = \"shift\"").is_err());
+    }
+}
