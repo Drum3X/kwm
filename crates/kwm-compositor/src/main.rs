@@ -12,6 +12,7 @@ mod snapshot;
 mod spawn;
 mod state;
 mod xkb;
+mod xwayland;
 
 use std::path::PathBuf;
 
@@ -260,6 +261,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         BackendKind::Headless => backend::headless::init(&mut event_loop, &mut state, &cli.size)?,
     }
 
+    state.setup_xwayland();
     for cmd in state.config.startup.clone() {
         state.spawn(&cmd);
     }

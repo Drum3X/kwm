@@ -60,7 +60,7 @@ Bu ayarlar Shift'li kısayolları Ctrl'li yapar: Alt+Ctrl+H / L sütunu sola / s
 - Animasyon yok; her şey anında yer değiştiriyor (Aşama 2).
 - Odaktaki pencerenin kenarlığı yok (Aşama 2).
 - Tek layout var: kaydırmalı. Diğerleri Aşama 2'de.
-- X11 uygulamaları açılmıyor (Aşama 3, xwayland-satellite).
+- X11 uygulamaları iç içe denemede de açılır (Aşama 3.5, xwayland-satellite); `scripts/run` ile başlatınca kendiliğinden gelir.
 - Fare imleci içerideki uygulamaya göre değişmiyor.
 - İç içe çalışırken Alt+Shift kısayolları dışarıdaki Plasma'nın klavye dilini de değiştiriyor (yukarıya bakın).
 - Config dosyası değişince kendiliğinden yeniden okunmuyor; `kwm msg action reload-config` gerekiyor (Aşama 2).
@@ -453,6 +453,22 @@ Kontrol listesi:
 5. Dört parmakla biraz sağa kaydırıp bırak. Yarıdan az olduğu için çalışma alanı 2'de kalmalı.
 6. Dört parmakla sağa yeterince kaydır; çalışma alanı 1'e dönmeli.
 7. Konsole'da iki parmakla kaydırma eskisi gibi yazıları kaydırmalı.
+
+### 3.5: X11 programları (Steam)
+
+- X11 programları (Steam, eski programlar, bazı oyunlar) xwayland-satellite üzerinden açılır. kwm, X11 bağlantı noktasını (`DISPLAY`, örneğin `:1`) kendisi açar. Bir X11 programı bağlandığı anda xwayland-satellite'ı başlatır; X11 programı yokken hiçbir şey çalışmaz. xwayland-satellite kapanırsa bir sonraki X11 programında yeniden başlar.
+- xwayland-satellite kwm'in Nix paketiyle ve `scripts/run` ile birlikte gelir; ayrıca kurmana gerek yok.
+- X11 pencereleri Wayland pencereleri gibi düzene yerleşir. Taşıma, odak ve çalışma alanları aynı çalışır.
+- Kapatmak istersen ayar dosyasında `[xwayland]` altına `off = true` yaz (yalnızca kwm başlarken okunur).
+
+Kontrol listesi:
+
+1. TTY'de `timeout 600 scripts/run` ile kwm'i başlat (Steam'in açılması uzun sürebileceği için 10 dakika).
+2. Super+Enter ile Konsole aç ve `echo $DISPLAY` yaz. `:0` ya da `:1` gibi bir şey yazmalı.
+3. Konsole'da `steam` yaz. Steam'in penceresi birkaç saniye içinde açılıp düzene yerleşmeli. Giriş yapabilmeli ve kütüphaneni görebilmelisin.
+4. Steam'in menülerine tıkla; açılır menüler doğru yerde çıkmalı.
+5. İstersen küçük bir oyun aç; ses ve görüntü gelmeli. (Oyun performansı ve tam ekran ayrıntıları Aşama 7'de.)
+6. Steam'den çık. Bir sonraki X11 programı yine açılabilmeli.
 
 ## Bir sorun görünce
 

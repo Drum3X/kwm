@@ -49,6 +49,12 @@ master_count = 1
 # transform = "normal"              # 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270
 # off = false
 
+# X11 programs (Steam, older programs) run through xwayland-satellite, started when the
+# first one opens. Read only when kwm starts.
+[xwayland]
+off = false
+# path = "/path/to/xwayland-satellite"   # default: the one kwm was built with, else PATH
+
 [workspaces]
 # How many workspaces there are (1 to 20). Bindings for numbers past the count do nothing.
 count = 4

@@ -15,6 +15,11 @@ impl State {
             .env(kwm_ipc::SOCKET_ENV, &self.ipc_path)
             .env_remove("WAYLAND_SOCKET")
             .env_remove("DISPLAY")
+            .envs(
+                self.satellite
+                    .as_ref()
+                    .map(|s| ("DISPLAY", s.display_name.as_str())),
+            )
             .process_group(0);
         match cmd.spawn() {
             Ok(mut child) => {

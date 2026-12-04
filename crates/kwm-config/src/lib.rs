@@ -29,7 +29,16 @@ pub struct Config {
     pub rules: Vec<Rule>,
     pub animations: Animations,
     pub outputs: Vec<Output>,
+    pub xwayland: Xwayland,
     pub binds: Vec<Bind>,
+}
+
+/// X11 programs through xwayland-satellite; read only when kwm starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Xwayland {
+    pub off: bool,
+    /// The xwayland-satellite to run; by default the one kwm was built with, else from PATH.
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +115,7 @@ struct RawConfig {
     rules: Option<Vec<rule::RawRule>>,
     animations: Option<anim::RawAnimations>,
     outputs: Option<BTreeMap<String, output::RawOutput>>,
+    xwayland: Option<RawXwayland>,
     binds: Option<BTreeMap<String, String>>,
 }
 
@@ -157,6 +167,13 @@ fn pointer(
             .unwrap_or(true),
         accel_speed,
     })
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawXwayland {
+    off: Option<bool>,
+    path: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -318,6 +335,14 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
     let mut raw_outputs = base.outputs.unwrap_or_default();
     raw_outputs.extend(user.outputs.unwrap_or_default());
     let outputs = output::parse(raw_outputs)?;
+    let (bx, ux) = (
+        base.xwayland.unwrap_or_default(),
+        user.xwayland.unwrap_or_default(),
+    );
+    let xwayland = Xwayland {
+        off: ux.off.or(bx.off).unwrap_or(false),
+        path: ux.path.or(bx.path).filter(|p| !p.is_empty()),
+    };
 
     let rules = base
         .rules
@@ -363,6 +388,7 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         rules,
         animations,
         outputs,
+        xwayland,
         binds,
     })
 }

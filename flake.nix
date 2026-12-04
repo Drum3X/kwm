@@ -69,6 +69,8 @@
             # Tests run in CI and with `cargo test`; the package only builds.
             doCheck = false;
             cargoExtraArgs = "--locked --bin kwm";
+            # X11 programs: kwm starts this xwayland-satellite when the first one opens.
+            KWM_XWAYLAND_SATELLITE = "${pkgs.xwayland-satellite}/bin/xwayland-satellite";
             postFixup = ''
               patchelf --add-rpath ${libPath} $out/bin/kwm
             '';

@@ -44,6 +44,7 @@ impl Kwm {
                 "RUST_LOG",
                 std::env::var("KWM_TEST_LOG").unwrap_or("warn".into()),
             )
+            .env("KWM_XWAYLAND_SATELLITE", "/nonexistent")
             .env_remove("XKB_DEFAULT_LAYOUT")
             .env_remove("XKB_DEFAULT_VARIANT")
             .env_remove("XKB_DEFAULT_OPTIONS")
