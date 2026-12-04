@@ -80,6 +80,14 @@ pub struct PlasmaSurface {
     pub open_under_cursor: bool,
 }
 
+impl PlasmaSurface {
+    /// Not tiled: a shell role, or a window plasmashell places itself (the panel settings
+    /// and other dialogs it positions), as KWin keeps them where they were put.
+    pub fn is_shell(&self) -> bool {
+        self.role.is_shell() || self.position.is_some()
+    }
+}
+
 /// The plasma settings of `surface`, if plasmashell gave it any.
 pub fn plasma_surface(surface: &WlSurface) -> Option<PlasmaSurface> {
     with_states(surface, |states| {

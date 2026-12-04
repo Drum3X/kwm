@@ -435,7 +435,7 @@ impl State {
             return;
         };
         if let Some(plasma) = crate::kde::plasma_surface(toplevel.wl_surface())
-            && plasma.role.is_shell()
+            && plasma.is_shell()
         {
             tracing::debug!(role = ?plasma.role, "placing a shell window");
             self.shell_windows.insert(id, plasma.role);
