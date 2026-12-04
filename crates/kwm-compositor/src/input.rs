@@ -119,7 +119,24 @@ impl State {
             SERIAL_COUNTER.next_serial(),
             time,
             |state, mods, handle| {
+                // Plasma's global shortcuts see every key, as kglobalacceld does in KWin.
+                let qt_key = state.globalaccel.as_ref().and_then(|_| {
+                    let sym = handle.raw_latin_sym_or_raw_current_sym()?;
+                    let code = kwm_kde::globalaccel::keysym_to_qt(sym.raw())?;
+                    use kwm_kde::globalaccel as g;
+                    let flag = |on: bool, f: i32| if on { f } else { 0 };
+                    Some(
+                        code | flag(mods.shift || held.shift, g::SHIFT)
+                            | flag(mods.ctrl || held.ctrl, g::CTRL)
+                            | flag(mods.alt || held.alt, g::ALT)
+                            | flag(mods.logo || held.logo, g::META),
+                    )
+                });
                 if key_state == KeyState::Released {
+                    if let (Some(key), Some(ga)) = (qt_key, &state.globalaccel) {
+                        let (_, t) = ga.registry.lock().unwrap().key_event(key, false);
+                        state.pending_triggers.extend(t);
+                    }
                     return if state.suppressed_keys.remove(&raw) {
                         FilterResult::Intercept(None)
                     } else {
@@ -153,16 +170,38 @@ impl State {
                 });
                 match hit {
                     Some(bind) => {
+                        if let Some(ga) = &state.globalaccel {
+                            ga.registry.lock().unwrap().reset_modifier_only();
+                        }
                         state.suppressed_keys.insert(raw);
                         FilterResult::Intercept(Some(bind.action.clone()))
                     }
-                    None => FilterResult::Forward,
+                    None => {
+                        let Some((key, ga)) = qt_key.zip(state.globalaccel.as_ref()) else {
+                            return FilterResult::Forward;
+                        };
+                        let (used, t) = ga.registry.lock().unwrap().key_event(key, true);
+                        state.pending_triggers.extend(t);
+                        if used {
+                            state.suppressed_keys.insert(raw);
+                            FilterResult::Intercept(None)
+                        } else {
+                            FilterResult::Forward
+                        }
+                    }
                 }
             },
         );
         tracing::debug!(code = raw, ?key_state, ?action, "key");
         if let Some(vt) = self.pending_vt.take() {
             self.change_vt(vt);
+        }
+        if !self.pending_triggers.is_empty()
+            && let Some(ga) = &self.globalaccel
+        {
+            for desktop in ga.send(std::mem::take(&mut self.pending_triggers)) {
+                self.launch_desktop_file(&desktop);
+            }
         }
         if let Some(Some(action)) = action {
             self.restore_chord_layout();
@@ -259,6 +298,11 @@ impl State {
     }
 
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        if state == ButtonState::Pressed
+            && let Some(ga) = &self.globalaccel
+        {
+            ga.registry.lock().unwrap().pointer_pressed();
+        }
         let pointer = self.seat.get_pointer().expect("seat has a pointer");
         let serial = SERIAL_COUNTER.next_serial();
         if let Some(drag) = self.drag {

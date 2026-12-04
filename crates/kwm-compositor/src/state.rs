@@ -128,6 +128,9 @@ pub struct State {
     pub layer_focus: Option<WlSurface>,
     pub kde: crate::kde::KdeState,
     pub wm: crate::window_management::WindowManagement,
+    /// Plasma's global shortcut service, when kwm runs it.
+    pub globalaccel: Option<crate::globalaccel::GlobalAccel>,
+    pub pending_triggers: Vec<kwm_kde::globalaccel::Trigger>,
     pub vd: crate::virtual_desktops::VirtualDesktops,
     /// Windows plasmashell gave a role (notifications, applet popups, OSDs): not tiled, kept
     /// where it put them, above the windows on every workspace.
@@ -280,6 +283,8 @@ impl State {
             layer_focus: None,
             kde: crate::kde::KdeState::default(),
             wm: Default::default(),
+            globalaccel: None,
+            pending_triggers: Vec::new(),
             vd: Default::default(),
             shell_windows: HashMap::new(),
             shell_focus: None,
@@ -675,6 +680,10 @@ impl State {
         }
         self.send_scales();
         self.sync_virtual_desktops();
+        if let Some(ga) = &self.globalaccel {
+            let focused = self.workspaces.focused_screen().to_string();
+            *ga.active_output.lock().unwrap() = focused;
+        }
         self.update_task_managers();
     }
 

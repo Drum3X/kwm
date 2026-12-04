@@ -556,6 +556,23 @@ Kontrol listesi (Plasma'dayken `scripts/plasma-nested`; kwm Plasma'nın içinde 
 5. Alt+1 ile geri dön: Pager 1'i göstermeli.
 6. Görev çubuğunda Konsole'a sağ tıklayıp başka bir masaüstüne taşı: Konsole o çalışma alanına gitmeli.
 
+### 4.4: Plasma'nın kısayolları
+
+- kwm, KWin'in içinde çalışan kısayol servisini (`org.kde.kglobalaccel`) kendisi sunuyor. Uygulamalar ve Plasma kısayollarını buraya kaydediyor; kwm tuşları eşleyip ilgili uygulamaya haber veriyor. Kısayollar `~/.config/kglobalshortcutsrc` dosyasından okunuyor, yani Plasma'da ayarladıkların geçerli.
+- Örnekler: yalnızca Meta ya da Alt+F1 başlatıcıyı açar; ses ve parlaklık tuşları; Konsole için Ctrl+Alt+T gibi `.desktop` kısayolları programı başlatır.
+- kwm'in kendi kısayolları önce gelir; Plasma'nın kısayolları yalnızca kwm'de karşılığı olmayan tuşlarda çalışır. kwm'in bir kısayolu kullanıldıktan sonra Meta'yı bırakmak başlatıcıyı açmaz.
+- KWin'in DBus arayüzünün ilk parçası da eklendi (`org.kde.KWin.activeOutputName`): Plasma başlatıcıyı hangi ekranda açacağını buradan soruyor.
+- Plasma (ya da KWin) zaten çalışırken bu servisler kwm'e geçmez; kwm onları yalnızca boşsa alır. Plasma'nın içinden pencere olarak çalışan normal kwm'de (scripts/run) bu yüzden kapalıdır; `scripts/plasma-nested` ise kendi DBus oturumunda çalıştığı için açıktır.
+- Henüz yok: Sistem Ayarları'nın Kısayollar sayfasında yapılan değişikliklerin dosyaya kaydedilmesi (oturum boyunca geçerli olur), kısayol bağlamları, KWin'in kendi kısayolları (masaüstüne geç, pencere kapat gibi; kwm'in kendi kısayolları onların yerini tutuyor).
+
+Kontrol listesi (Plasma ekrandayken `scripts/plasma-nested`; kwm Plasma'nın içinde pencere olarak açılır, panel gelene kadar bekle):
+
+1. kwm penceresine tıkla ve Alt+F1'e bas: başlatıcı açılmalı. Tekrar basınca kapanmalı. (Meta tuşu dıştaki Plasma'ya gittiği için iç içe denemede Meta yerine Alt+F1.)
+2. Başlatıcı açıkken bir şey yaz: arama çalışmalı.
+3. Ses açma/kısma tuşları: iç içe denemede dıştaki Plasma onları alır; bunlar 4.5'teki oturumda denenecek.
+
+Not: kwm penceresi ekranda değilken (başka bir TTY'ye geçince ya da ekran kilitliyken) iç içe kwm çizim yapmaz; o sırada açılan plasmashell paneli getirmeden bekler. Denemeyi Plasma ekrandayken yap.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

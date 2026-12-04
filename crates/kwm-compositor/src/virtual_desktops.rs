@@ -252,8 +252,10 @@ impl Dispatch2<OrgKdePlasmaVirtualDesktop, State> for Desktop {
     ) {
         use org_kde_plasma_virtual_desktop::Request;
         // Showing a desktop on one screen shows it on all of them.
-        if matches!(request, Request::RequestActivate | Request::RequestEnterOutput { .. })
-            && let Some(desk) = state.desk_index(&self.0)
+        if matches!(
+            request,
+            Request::RequestActivate | Request::RequestEnterOutput { .. }
+        ) && let Some(desk) = state.desk_index(&self.0)
         {
             state.switch_to_desk(desk);
         }

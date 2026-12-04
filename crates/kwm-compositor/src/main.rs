@@ -2,6 +2,7 @@ mod anim;
 mod backend;
 mod cursor;
 mod gestures;
+mod globalaccel;
 mod handlers;
 mod input;
 mod ipc;
@@ -265,6 +266,16 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         BackendKind::Headless => backend::headless::init(&mut event_loop, &mut state, &cli.size)?,
     }
 
+    // Tests run headless and must not take the session's shortcut service; KWM_GLOBAL_SHORTCUTS
+    // (0 or 1) overrides.
+    let wanted = match std::env::var("KWM_GLOBAL_SHORTCUTS").as_deref() {
+        Ok("0") => false,
+        Ok(_) => true,
+        Err(_) => backend_kind != BackendKind::Headless,
+    };
+    if wanted {
+        state.globalaccel = globalaccel::GlobalAccel::start();
+    }
     state.setup_xwayland();
     for cmd in state.config.startup.clone() {
         state.spawn(&cmd);

@@ -35,3 +35,6 @@ protocol!(
     virtual_desktop,
     "protocols/org-kde-plasma-virtual-desktop.xml"
 );
+
+pub mod globalaccel;
+mod qtkeys;
