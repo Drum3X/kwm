@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::Context;
 use kwm_config::{Action, Config, ModKey, Mods};
-use kwm_layout::{Layout, Placement, Rect, WindowId, Workspaces};
+use kwm_layout::{Placement, Rect, WindowId, Workspaces};
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{
@@ -73,6 +73,8 @@ pub struct State {
     pub shm_state: ShmState,
     pub dmabuf: Option<(DmabufState, DmabufGlobal)>,
     pub _output_manager_state: OutputManagerState,
+    pub _fractional_scale_state: smithay::wayland::fractional_scale::FractionalScaleManagerState,
+    pub _viewporter_state: smithay::wayland::viewporter::ViewporterState,
     pub seat_state: SeatState<State>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
@@ -152,6 +154,9 @@ impl State {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let _fractional_scale_state =
+            smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
+        let _viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
 
         let mut seat_state = SeatState::new();
@@ -211,6 +216,8 @@ impl State {
             shm_state,
             dmabuf: None,
             _output_manager_state: output_manager_state,
+            _fractional_scale_state,
+            _viewporter_state,
             seat_state,
             data_device_state,
             primary_selection_state,
@@ -342,6 +349,8 @@ impl State {
         }
         self.config = config;
         self.apply_input_settings();
+        self.reconfigure_outputs();
+        self.apply_output_modes();
         self.binds = self.resolve_binds();
         self.needs_relayout = true;
         tracing::info!("config reloaded");
@@ -501,39 +510,14 @@ impl State {
             .map(|(id, w)| (*id, w))
     }
 
-    pub fn output_area(&self) -> Option<Rect> {
-        let output = self.space.outputs().next()?;
-        let geo = self.space.output_geometry(output)?;
-        Some(Rect::new(
-            geo.loc.x as f64,
-            geo.loc.y as f64,
-            geo.size.w as f64,
-            geo.size.h as f64,
-        ))
-    }
-
-    /// The area all screens cover together, where the pointer can go.
-    pub fn screens_area(&self) -> Option<Rect> {
-        self.space
-            .outputs()
-            .filter_map(|o| self.space.output_geometry(o))
-            .reduce(|a, b| a.merge(b))
-            .map(|g| {
-                Rect::new(
-                    g.loc.x as f64,
-                    g.loc.y as f64,
-                    g.size.w as f64,
-                    g.size.h as f64,
-                )
-            })
-    }
-
     pub fn relayout(&mut self) {
         self.needs_relayout = false;
-        let Some(area) = self.output_area() else {
+        let areas = self.output_areas();
+        if areas.is_empty() {
             return;
-        };
-        self.placements = self.workspaces.arrange(area);
+        }
+        let areas: Vec<(&str, Rect)> = areas.iter().map(|(n, r)| (n.as_str(), *r)).collect();
+        self.placements = self.workspaces.arrange(&areas);
         let focused = self.workspaces.focused();
         let mut targets = Vec::new();
         for p in &self.placements {
@@ -621,6 +605,7 @@ impl State {
         if keyboard.current_focus() != target {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
         }
+        self.send_scales();
     }
 
     pub fn after_dispatch(&mut self) {
@@ -662,6 +647,20 @@ impl State {
             }
             Action::Quit => self.loop_signal.stop(),
             Action::ReloadConfig => self.reload_config(),
+            Action::FocusOutput(dir) => {
+                if let Some(name) = self.output_towards(dir)
+                    && self.workspaces.focus_screen(&name)
+                {
+                    self.needs_relayout = true;
+                }
+            }
+            Action::MoveToOutput(dir) => {
+                if let Some(name) = self.output_towards(dir)
+                    && self.workspaces.move_focused_to_screen(&name)
+                {
+                    self.needs_relayout = true;
+                }
+            }
             Action::Layout(cmd) => {
                 let before = self.workspaces.active();
                 if self.workspaces.apply(cmd) {
@@ -691,10 +690,7 @@ impl State {
                 })
                 .collect();
         for i in (0..self.workspaces.count()).filter(|i| *i != active) {
-            let Some(ws) = self.workspaces.get(i) else {
-                continue;
-            };
-            for id in ws.windows() {
+            for id in self.workspaces.windows_on(i) {
                 let Some(window) = self.windows.get(&id) else {
                     continue;
                 };

@@ -6,7 +6,7 @@ use std::{rc::Rc, time::Duration};
 
 use kwm_anim::{Animated, AnimatedRect, Curve, Motion};
 use kwm_config::{Anim, Style};
-use kwm_layout::{Layout, Rect, WindowId};
+use kwm_layout::{Rect, WindowId};
 use smithay::desktop::Window;
 
 use crate::{snapshot::Snapshot, state::State};
@@ -43,6 +43,8 @@ pub struct Closing {
     progress: Animated,
     anim: Anim,
     workspace: usize,
+    /// Screen it was on and that screen's area.
+    screen: Option<(String, Rect)>,
 }
 
 pub enum Source {
@@ -55,6 +57,8 @@ pub struct RenderItem {
     pub source: Source,
     pub rect: [f64; 4],
     pub alpha: f32,
+    /// Only drawn on this screen; None draws it wherever it shows.
+    pub output: Option<String>,
 }
 
 impl State {
@@ -129,6 +133,7 @@ impl State {
                     rect,
                     open.value(now) / FULL,
                     &self.config.animations.window_open,
+                    self.window_area(id),
                 )
                 .0;
         }
@@ -140,6 +145,10 @@ impl State {
             progress,
             anim: close,
             workspace: self.workspaces.active(),
+            screen: self
+                .workspaces
+                .screen_of(id)
+                .and_then(|s| Some((s.to_string(), self.screen_area(s)?))),
         });
     }
 
@@ -163,7 +172,7 @@ impl State {
 
     /// A window's rectangle and opacity part way (`p` from 0 to 1) through appearing with the
     /// style of `anim`; closing runs the same way backwards.
-    fn styled(&self, rect: [f64; 4], p: f64, anim: &Anim) -> ([f64; 4], f32) {
+    fn styled(&self, rect: [f64; 4], p: f64, anim: &Anim, area: Option<Rect>) -> ([f64; 4], f32) {
         let p = p.clamp(0.0, 1.0);
         let [x, y, w, h] = rect;
         match anim.style {
@@ -178,7 +187,7 @@ impl State {
                 (r, p as f32)
             }
             Style::Slide | Style::SlideVertical => {
-                let area = self.output_area().unwrap_or(Rect::new(0.0, 0.0, w, h));
+                let area = area.unwrap_or(Rect::new(0.0, 0.0, w, h));
                 let gaps = [
                     (x + w - area.x, -1.0, 0.0),
                     (area.right() - x, 1.0, 0.0),
@@ -199,7 +208,6 @@ impl State {
     /// Things to draw this frame, bottom to top.
     pub fn render_items(&mut self) -> Vec<RenderItem> {
         let now = self.anim_now();
-        let area = self.output_area();
         let mut items = Vec::new();
 
         if self
@@ -211,47 +219,58 @@ impl State {
         }
         self.closing.retain(|c| !c.progress.is_done(now));
 
-        // How the workspace being left and the one arriving are drawn: shift and opacity.
-        let (mut old, mut new) = (None, ((0.0, 0.0), 1.0f32));
-        if let (Some(s), Some(area)) = (&self.workspace_switch, area) {
+        // How the workspace being left (old) and the one arriving are drawn on a screen with
+        // the given area: shift and opacity. Each screen slides by its own size.
+        let switch = self.workspace_switch.as_ref().map(|s| {
             let p = (s.progress.value(now) / FULL).clamp(0.0, 1.0);
-            let (shift_new, shift_old) = match s.style {
-                Style::SlideVertical => (
-                    (0.0, s.dir * area.h * (1.0 - p)),
-                    (0.0, -s.dir * area.h * p),
-                ),
-                Style::Fade => ((0.0, 0.0), (0.0, 0.0)),
-                _ => (
-                    (s.dir * area.w * (1.0 - p), 0.0),
-                    (-s.dir * area.w * p, 0.0),
-                ),
+            (s.from, p, s.dir, s.style)
+        });
+        let look = |area: Option<Rect>, old: bool| -> ((f64, f64), f32) {
+            let (Some((_, p, dir, style)), Some(area)) = (switch, area) else {
+                return ((0.0, 0.0), 1.0);
             };
-            let fade = s.style == Style::Fade;
-            new = (shift_new, if fade { p as f32 } else { 1.0 });
-            old = Some((s.from, shift_old, if fade { 1.0 - p as f32 } else { 1.0 }));
-        }
+            let (shift, alpha) = match (style, old) {
+                (Style::Fade, false) => ((0.0, 0.0), p as f32),
+                (Style::Fade, true) => ((0.0, 0.0), 1.0 - p as f32),
+                (Style::SlideVertical, false) => ((0.0, dir * area.h * (1.0 - p)), 1.0),
+                (Style::SlideVertical, true) => ((0.0, -dir * area.h * p), 1.0),
+                (_, false) => ((dir * area.w * (1.0 - p), 0.0), 1.0),
+                (_, true) => ((-dir * area.w * p, 0.0), 1.0),
+            };
+            (shift, alpha)
+        };
+        let switching = switch.is_some();
         let shifted = |mut r: [f64; 4], (dx, dy): (f64, f64)| {
             r[0] += dx;
             r[1] += dy;
             r
         };
+        // Tiled windows only show on their own screen, so a column scrolled half out of view
+        // does not spill onto the next one; floating windows may cross screens.
+        let screen_of = |id: WindowId| -> Option<String> {
+            let tiled = !self.workspaces.is_floating(id);
+            (tiled || switching)
+                .then(|| self.workspaces.screen_of(id).map(str::to_string))
+                .flatten()
+        };
 
-        if let Some((from, shift, alpha)) = old
-            && let Some(ws) = self.workspaces.get(from)
-        {
-            for id in ws.windows() {
+        if let Some((from, ..)) = switch {
+            for id in self.workspaces.windows_on(from) {
                 if let (Some(window), Some(anim)) = (self.windows.get(&id), self.anims.get(&id))
                     && anim.shown
                 {
+                    let (shift, alpha) = look(self.window_area(id), true);
                     items.push(RenderItem {
                         source: Source::Window(window.clone()),
                         rect: shifted(anim.rect.value(now), shift),
                         alpha,
+                        output: screen_of(id),
                     });
                 }
             }
             for c in self.closing.iter().filter(|c| c.workspace == from) {
-                items.push(self.closing_item(c, now, shift, alpha));
+                let look = look(c.screen.as_ref().map(|s| s.1), true);
+                items.push(self.closing_item(c, now, look));
             }
         }
 
@@ -260,10 +279,12 @@ impl State {
             if let (Some(window), Some(anim)) = (self.windows.get(&p.id), self.anims.get(&p.id))
                 && !anim.rect.is_done(now)
             {
+                let (shift, alpha) = look(self.window_area(p.id), false);
                 items.push(RenderItem {
                     source: Source::Window(window.clone()),
-                    rect: shifted(anim.rect.value(now), new.0),
-                    alpha: new.1,
+                    rect: shifted(anim.rect.value(now), shift),
+                    alpha,
+                    output: screen_of(p.id),
                 });
             }
         }
@@ -276,6 +297,7 @@ impl State {
         let stack: Vec<Window> = self.space.elements().cloned().collect();
         for window in stack {
             let id = State::window_id(&window);
+            let area = id.and_then(|id| self.window_area(id));
             let anim = id
                 .and_then(|id| self.anims.get(&id))
                 .filter(|_| id != dragged);
@@ -283,7 +305,7 @@ impl State {
                 Some(anim) => {
                     let rect = anim.rect.value(now);
                     match anim.open.filter(|o| !o.is_done(now)) {
-                        Some(open) => self.styled(rect, open.value(now) / FULL, &open_anim),
+                        Some(open) => self.styled(rect, open.value(now) / FULL, &open_anim, area),
                         None => (rect, 1.0),
                     }
                 }
@@ -298,16 +320,23 @@ impl State {
                     )
                 }
             };
+            let (shift, switch_alpha) = look(area, false);
+            let output = match id {
+                Some(id) if Some(id) != dragged => screen_of(id),
+                _ => None,
+            };
             items.push(RenderItem {
                 source: Source::Window(window),
-                rect: shifted(rect, new.0),
-                alpha: alpha * new.1,
+                rect: shifted(rect, shift),
+                alpha: alpha * switch_alpha,
+                output,
             });
         }
 
         let active = self.workspaces.active();
         for c in self.closing.iter().filter(|c| c.workspace == active) {
-            items.push(self.closing_item(c, now, new.0, new.1));
+            let look = look(c.screen.as_ref().map(|s| s.1), false);
+            items.push(self.closing_item(c, now, look));
         }
         items
     }
@@ -316,16 +345,17 @@ impl State {
         &self,
         c: &Closing,
         now: Duration,
-        shift: (f64, f64),
-        alpha: f32,
+        ((dx, dy), alpha): ((f64, f64), f32),
     ) -> RenderItem {
-        let (mut rect, a) = self.styled(c.rect, c.progress.value(now) / FULL, &c.anim);
-        rect[0] += shift.0;
-        rect[1] += shift.1;
+        let area = c.screen.as_ref().map(|s| s.1);
+        let (mut rect, a) = self.styled(c.rect, c.progress.value(now) / FULL, &c.anim, area);
+        rect[0] += dx;
+        rect[1] += dy;
         RenderItem {
             source: Source::Snapshot(c.snapshot.clone()),
             rect,
             alpha: a * alpha,
+            output: c.screen.as_ref().map(|s| s.0.clone()),
         }
     }
 }

@@ -1,5 +1,5 @@
 use kwm_config::{Action, ModKey};
-use kwm_layout::{Command, Layout, Rect, WindowId};
+use kwm_layout::{Command, Rect, WindowId};
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
@@ -29,12 +29,10 @@ impl State {
             InputEvent::Keyboard { event } => self.on_key::<I>(event),
             InputEvent::PointerMotion { event } => {
                 let pointer = self.seat.get_pointer().expect("seat has a pointer");
-                let mut pos = pointer.current_location() + event.delta();
-                if let Some(area) = self.screens_area() {
-                    pos.x = pos.x.clamp(area.x, area.right() - 1.0);
-                    pos.y = pos.y.clamp(area.y, area.bottom() - 1.0);
-                }
-                self.pointer_motion(pos, event.time());
+                let from = pointer.current_location();
+                let to = from + event.delta();
+                let (x, y) = self.clamp_to_outputs((from.x, from.y), (to.x, to.y));
+                self.pointer_motion((x, y).into(), event.time());
             }
             InputEvent::PointerMotionAbsolute { event } => {
                 let Some(output) = self.space.outputs().next() else {
@@ -266,6 +264,9 @@ impl State {
                     }
                     changed = self.drop_swapped(drag.id, pointer.current_location());
                 }
+                if drag.kind == DragKind::MoveFloating {
+                    self.drop_floating(drag.id);
+                }
                 if let DragKind::ResizeTiled(..) = drag.kind {
                     self.workspaces.end_resize();
                     self.needs_relayout = true;
@@ -288,6 +289,10 @@ impl State {
                 if self.mod_held() && self.start_drag(id, button, at) {
                     return;
                 }
+            } else if let Some(screen) = self.output_at(at.x, at.y)
+                && self.workspaces.focus_screen(&screen)
+            {
+                self.needs_relayout = true;
             }
         }
         pointer.button(
@@ -380,9 +385,39 @@ impl State {
                 && at.y < p.rect.bottom()
         });
         self.needs_relayout = true;
-        target
-            .map(|p| p.id)
-            .is_some_and(|t| self.workspaces.swap_windows(id, t))
+        let target = target.map(|p| p.id);
+        if target.is_some_and(|t| self.workspaces.swap_windows(id, t)) {
+            return true;
+        }
+        // Dropped on another screen: the window moves there.
+        let screen = self.output_at(at.x, at.y);
+        match screen {
+            Some(s) if Some(s.as_str()) != self.workspaces.screen_of(id) => {
+                self.workspaces.focus_window(id);
+                self.workspaces.move_focused_to_screen(&s)
+            }
+            _ => false,
+        }
+    }
+
+    /// A floating window dropped with its centre on another screen moves to that screen and
+    /// stays where it was dropped.
+    fn drop_floating(&mut self, id: WindowId) {
+        let Some(rect) = self.placements.iter().find(|p| p.id == id).map(|p| p.rect) else {
+            return;
+        };
+        let Some(screen) = self.output_at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0) else {
+            return;
+        };
+        if Some(screen.as_str()) == self.workspaces.screen_of(id) {
+            return;
+        }
+        self.workspaces.focus_window(id);
+        if self.workspaces.move_focused_to_screen(&screen) {
+            self.relayout();
+            self.workspaces.set_floating_rect(id, rect);
+            self.needs_relayout = true;
+        }
     }
 
     fn mod_held(&self) -> bool {

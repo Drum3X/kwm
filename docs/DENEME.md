@@ -401,6 +401,41 @@ Kontrol listesi:
 
 Bir şey çalışmazsa Plasma'ya döndükten sonra `~/.local/state/kwm/kwm.log` dosyasına bakmamı söylemen yeterli.
 
+### 3.2: Birden fazla ekran, ölçek ve yenileme hızı
+
+- Çalışma alanları KDE'deki gibi bütün ekranlarda ortak: çalışma alanı 2'ye geçince bütün ekranlar birlikte 2'ye geçer. Her ekranın o çalışma alanında kendi pencereleri ve kendi layout'u vardır (bir ekranda scrolling, ötekinde master olabilir). Ekran başına ayrı çalışma alanları ileride seçenek olarak gelecek.
+- Yeni pencereler odaktaki ekranda açılır. Odak ekranı bir penceresine tıklayınca, boş bir yerine tıklayınca ya da Mod+Ctrl+ok tuşlarıyla değişir. Mod+Ctrl+Shift+ok odaktaki pencereyi o yöndeki ekrana gönderir (pencere de odak da gider). Mod ile sürüklenen pencere başka ekranda bırakılırsa oraya taşınır.
+- Bir ekran çıkarılınca pencereleri odaktaki ekrana geçer; ekran geri takılınca kendi pencereleri ona döner.
+- Ekran ayarları ayar dosyasında, ekranın adıyla (`kwm msg outputs` ile görünür):
+
+  ```toml
+  [outputs."eDP-1"]
+  scale = 1.25                  # 0.5 ile 4 arası, kesirli olabilir
+  mode = "1920x1080@60"         # çözünürlük ve yenileme hızı; @ yoksa en yüksek hız
+  position = { x = 0, y = 0 }   # yazılmazsa ekranlar soldan sağa dizilir
+  transform = "normal"          # 90, 180, 270, flipped, flipped-90 ...
+  off = false
+  ```
+
+  Hepsi kaydedince hemen uygulanır. Ekranın desteklemediği bir çözünürlük yazılırsa ekranın üstünde desteklenenler gösterilir.
+- Kesirli ölçekte (1.25 gibi) uygulamalara ölçek doğrudan bildirilir; bunu destekleyen uygulamalar (Qt 6, GTK 4, Firefox) bulanık değil keskin görünür.
+
+Harici ekran olmadığı için çoklu ekran şimdilik iki sanal ekranlı otomatik testle doğrulandı. Elle denenebilecekler:
+
+1. TTY'de `timeout 300 scripts/run` ile kwm'i başlat ve Super+Enter ile Konsole aç.
+2. Konsole'da `~/Projects/kwm/target/run/kwm msg outputs` yaz. Dahili ekran adıyla (büyük olasılıkla `eDP-1`), çözünürlüğü ve yenileme hızıyla görünmeli.
+3. Ayar dosyana şunu ekle ve kaydet (ad 2. adımda gördüğün ad olmalı):
+
+   ```toml
+   [outputs."eDP-1"]
+   scale = 1.25
+   ```
+
+   Her şey büyümeli; Konsole'daki yazılar bulanık değil keskin olmalı. 1.5 ve 1 ile de dene.
+4. `mode = "1920x1080@60"` satırını ekle (ekranın 60 Hz'den yüksekse). `kwm msg outputs` 60 Hz göstermeli. Satırı silince eski hıza dönmeli.
+5. İstersen `transform = "180"` yaz; ekran ters dönmeli, satırı silince düzelmeli.
+6. Plasma'nın içinde de denenebilir: iç içe kwm'in ekranının adı `winit`. `[outputs."winit"]` altında `scale = 1.5` yazınca kwm penceresinin içi büyümeli.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

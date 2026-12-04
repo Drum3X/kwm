@@ -40,6 +40,15 @@ default = "scrolling"
 master_ratio = 0.55
 master_count = 1
 
+# Screens, by connector name as `kwm msg outputs` lists them. Every setting is optional:
+#
+# [outputs."eDP-1"]
+# scale = 1.25                      # 0.5 to 4; fractions are fine
+# mode = "1920x1080@144"            # size and refresh rate (Hz); without @ the highest rate
+# position = { x = 0, y = 0 }       # top-left corner in logical pixels
+# transform = "normal"              # 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270
+# off = false
+
 [workspaces]
 # How many workspaces there are (1 to 20). Bindings for numbers past the count do nothing.
 count = 4
@@ -118,6 +127,16 @@ spring = { stiffness = 1000, damping_ratio = 1.0 }
 "Mod+Shift+Right" = "move-right"
 "Mod+Shift+Down" = "move-down"
 "Mod+Shift+Up" = "move-up"
+
+# Screens: focus the neighbouring screen, or send the focused window there.
+"Mod+Ctrl+Left" = "focus-output-left"
+"Mod+Ctrl+Right" = "focus-output-right"
+"Mod+Ctrl+Up" = "focus-output-up"
+"Mod+Ctrl+Down" = "focus-output-down"
+"Mod+Ctrl+Shift+Left" = "move-to-output-left"
+"Mod+Ctrl+Shift+Right" = "move-to-output-right"
+"Mod+Ctrl+Shift+Up" = "move-to-output-up"
+"Mod+Ctrl+Shift+Down" = "move-to-output-down"
 
 "Mod+BracketLeft" = "consume-or-expel-left"
 "Mod+BracketRight" = "consume-or-expel-right"

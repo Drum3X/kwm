@@ -1,5 +1,6 @@
 //! Backend without any display: windows are laid out and get frame callbacks, and are only
-//! drawn (in software) when a screenshot is requested. Used by tests and CI.
+//! drawn (in software) when a screenshot is requested. Used by tests and CI. It can show
+//! several screens, named HEADLESS-1, HEADLESS-2 and so on.
 
 use std::time::Duration;
 
@@ -11,7 +12,6 @@ use smithay::{
         EventLoop,
         timer::{TimeoutAction, Timer},
     },
-    utils::Transform,
 };
 
 use crate::{backend::Backend, state::State};
@@ -20,52 +20,49 @@ const FRAME: Duration = Duration::from_millis(16);
 
 pub struct HeadlessData {
     pub renderer: PixmanRenderer,
-    pub output: Output,
 }
 
 pub fn init(
     event_loop: &mut EventLoop<'static, State>,
     state: &mut State,
-    (w, h): (i32, i32),
+    sizes: &[(i32, i32)],
 ) -> anyhow::Result<()> {
     let renderer = PixmanRenderer::new().map_err(|e| anyhow!("pixman: {e}"))?;
-    let output = Output::new(
-        "HEADLESS-1".to_string(),
-        PhysicalProperties {
-            size: (0, 0).into(),
-            subpixel: Subpixel::Unknown,
-            make: "kwm".into(),
-            model: "Headless".into(),
-            serial_number: "0".into(),
-        },
-    );
-    let mode = Mode {
-        size: (w, h).into(),
-        refresh: 60_000,
-    };
-    let _global = output.create_global::<State>(&state.display_handle);
-    output.change_current_state(
-        Some(mode),
-        Some(Transform::Normal),
-        None,
-        Some((0, 0).into()),
-    );
-    output.set_preferred(mode);
-    state.space.map_output(&output, (0, 0));
-    state.backend = Backend::Headless(HeadlessData { renderer, output });
+    for (i, (w, h)) in sizes.iter().enumerate() {
+        let output = Output::new(
+            format!("HEADLESS-{}", i + 1),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "kwm".into(),
+                model: "Headless".into(),
+                serial_number: i.to_string(),
+            },
+        );
+        let mode = Mode {
+            size: (*w, *h).into(),
+            refresh: 60_000,
+        };
+        let _global = output.create_global::<State>(&state.display_handle);
+        output.change_current_state(Some(mode), None, None, None);
+        output.set_preferred(mode);
+        state.add_output(&output);
+    }
+    state.backend = Backend::Headless(HeadlessData { renderer });
     state.needs_relayout = true;
 
     event_loop
         .handle()
         .insert_source(Timer::from_duration(FRAME), |_, _, state| {
-            if let Backend::Headless(data) = &state.backend {
-                let output = data.output.clone();
-                let time = state.start_time.elapsed();
-                for window in state.space.elements() {
-                    window.send_frame(&output, time, Some(Duration::ZERO), |_, _| {
-                        Some(output.clone())
-                    });
-                }
+            let time = state.start_time.elapsed();
+            for window in state.space.elements() {
+                let Some(output) = state.space.outputs_for_element(window).into_iter().next()
+                else {
+                    continue;
+                };
+                window.send_frame(&output, time, Some(Duration::ZERO), |_, _| {
+                    Some(output.clone())
+                });
             }
             TimeoutAction::ToDuration(FRAME)
         })

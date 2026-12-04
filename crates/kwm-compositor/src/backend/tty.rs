@@ -38,7 +38,7 @@ use smithay::{
         },
         drm::{
             Device as _,
-            control::{ModeTypeFlags, connector, crtc},
+            control::{Mode as DrmMode, ModeTypeFlags, connector, crtc},
         },
         input::{DeviceCapability, Libinput},
         rustix::fs::OFlags,
@@ -85,11 +85,15 @@ struct Device {
     drm: DrmOutputManager<Allocator, Exporter, (), DrmDeviceFd>,
     scanner: DrmScanner,
     surfaces: HashMap<crtc::Handle, Surface>,
+    /// Connected screens turned off in the config.
+    disabled: HashMap<crtc::Handle, connector::Info>,
     token: RegistrationToken,
 }
 
 struct Surface {
     output: Output,
+    connector: connector::Info,
+    mode: DrmMode,
     global: GlobalId,
     drm_output: DrmOutput<Allocator, Exporter, (), DrmDeviceFd>,
     /// A frame was queued and its vblank has not come yet.
@@ -307,6 +311,7 @@ impl State {
             drm,
             scanner: DrmScanner::new(),
             surfaces: HashMap::new(),
+            disabled: HashMap::new(),
             token,
         });
         self.device_changed(node);
@@ -373,13 +378,15 @@ impl State {
             connector.interface().as_str(),
             connector.interface_id()
         );
-        let Some(mode) = connector
-            .modes()
-            .iter()
-            .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
-            .or_else(|| connector.modes().first())
-            .copied()
-        else {
+        let config = self.config.output(&name).cloned();
+        if config.as_ref().is_some_and(|c| c.off) {
+            tracing::info!(name, "screen turned off in the config");
+            if let Some(device) = tty_of(&mut self.backend).and_then(|t| t.device.as_mut()) {
+                device.disabled.insert(crtc, connector);
+            }
+            return;
+        }
+        let Some(mode) = self.pick_mode(&name, &connector, config.and_then(|c| c.mode)) else {
             tracing::warn!(name, "screen has no modes");
             return;
         };
@@ -395,17 +402,9 @@ impl State {
             },
         );
         let wl_mode = Mode::from(mode);
-        let x = self
-            .space
-            .outputs()
-            .filter_map(|o| self.space.output_geometry(o))
-            .map(|g| g.loc.x + g.size.w)
-            .max()
-            .unwrap_or(0);
         output.set_preferred(wl_mode);
-        output.change_current_state(Some(wl_mode), None, None, Some((x, 0).into()));
+        output.change_current_state(Some(wl_mode), None, None, None);
         let global = output.create_global::<State>(&self.display_handle);
-        self.space.map_output(&output, (x, 0));
 
         let Some(tty) = tty_of(&mut self.backend) else {
             return;
@@ -442,7 +441,6 @@ impl State {
             Ok(o) => o,
             Err(e) => {
                 tracing::warn!(name, "cannot start the screen: {e}");
-                self.space.unmap_output(&output);
                 self.display_handle.remove_global::<State>(global);
                 return;
             }
@@ -456,13 +454,16 @@ impl State {
         device.surfaces.insert(
             crtc,
             Surface {
-                output,
+                output: output.clone(),
+                connector,
+                mode,
                 global,
                 drm_output,
                 waiting_vblank: false,
                 timer: None,
             },
         );
+        self.add_output(&output);
         if self.space.outputs().count() == 1 {
             self.center_pointer();
         }
@@ -474,6 +475,7 @@ impl State {
         let Some(device) = tty_of(&mut self.backend).and_then(|t| t.device.as_mut()) else {
             return;
         };
+        device.disabled.remove(&crtc);
         let Some(surface) = device.surfaces.remove(&crtc) else {
             return;
         };
@@ -481,9 +483,129 @@ impl State {
             self.loop_handle.remove(t);
         }
         tracing::info!(name = surface.output.name(), "screen disconnected");
-        self.space.unmap_output(&surface.output);
+        self.remove_output(&surface.output);
         self.display_handle.remove_global::<State>(surface.global);
-        self.needs_relayout = true;
+    }
+
+    /// The mode the config asks for, or the screen's preferred one. Without a refresh rate
+    /// the highest one for the size is taken.
+    fn pick_mode(
+        &mut self,
+        name: &str,
+        connector: &connector::Info,
+        want: Option<kwm_config::OutputMode>,
+    ) -> Option<DrmMode> {
+        let modes = connector.modes();
+        let preferred = modes
+            .iter()
+            .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
+            .or_else(|| modes.first())
+            .copied();
+        let want = want?;
+        let hz = |m: &DrmMode| Mode::from(*m).refresh as f64 / 1000.0;
+        let same = modes
+            .iter()
+            .filter(|m| m.size() == (want.width as u16, want.height as u16));
+        let picked = match want.refresh {
+            Some(r) => same.min_by(|a, b| (hz(a) - r).abs().total_cmp(&(hz(b) - r).abs())),
+            None => same.max_by(|a, b| hz(a).total_cmp(&hz(b))),
+        };
+        match picked {
+            Some(m) => Some(*m),
+            None => {
+                let mut sizes: Vec<String> = modes
+                    .iter()
+                    .map(|m| format!("{}x{}", m.size().0, m.size().1))
+                    .collect();
+                sizes.dedup();
+                tracing::warn!(name, ?sizes, "the screen has no such mode");
+                self.show_notice(
+                    crate::notice::NoticeKind::Info,
+                    format!(
+                        "{name} has no mode {}x{}; it can do {}",
+                        want.width,
+                        want.height,
+                        sizes.join(", ")
+                    ),
+                );
+                preferred
+            }
+        }
+        .or(preferred)
+    }
+
+    /// Applies the screen modes and on/off settings of a reloaded config.
+    pub fn apply_output_modes(&mut self) {
+        let Some(device) = tty_of(&mut self.backend).and_then(|t| t.device.as_ref()) else {
+            return;
+        };
+        let surfaces: Vec<(crtc::Handle, connector::Info, DrmMode, String)> = device
+            .surfaces
+            .iter()
+            .map(|(c, s)| (*c, s.connector.clone(), s.mode, s.output.name()))
+            .collect();
+        let disabled: Vec<(crtc::Handle, connector::Info)> = device
+            .disabled
+            .iter()
+            .map(|(c, i)| (*c, i.clone()))
+            .collect();
+        for (crtc, connector, current, name) in surfaces {
+            let config = self.config.output(&name).cloned();
+            if config.as_ref().is_some_and(|c| c.off) {
+                self.connector_disconnected(crtc);
+                if let Some(device) = tty_of(&mut self.backend).and_then(|t| t.device.as_mut()) {
+                    device.disabled.insert(crtc, connector);
+                }
+                continue;
+            }
+            let Some(mode) = self.pick_mode(&name, &connector, config.and_then(|c| c.mode)) else {
+                continue;
+            };
+            if mode == current {
+                continue;
+            }
+            let Some(tty) = tty_of(&mut self.backend) else {
+                return;
+            };
+            let primary = tty.primary;
+            let Some(surface) = tty.device.as_mut().and_then(|d| d.surfaces.get_mut(&crtc)) else {
+                continue;
+            };
+            let Ok(mut renderer) = tty.gpus.single_renderer(&primary) else {
+                continue;
+            };
+            match surface
+                .drm_output
+                .use_mode::<_, OutputElement<TtyRenderer<'_>>>(
+                    mode,
+                    &mut renderer,
+                    &DrmOutputRenderElements::default(),
+                ) {
+                Ok(()) => {
+                    surface.mode = mode;
+                    let wl_mode = Mode::from(mode);
+                    surface
+                        .output
+                        .change_current_state(Some(wl_mode), None, None, None);
+                    tracing::info!(name, size = ?wl_mode.size, refresh = wl_mode.refresh, "mode changed");
+                }
+                Err(e) => tracing::warn!(name, "cannot change the mode: {e}"),
+            }
+        }
+        for (crtc, connector) in disabled {
+            let name = format!(
+                "{}-{}",
+                connector.interface().as_str(),
+                connector.interface_id()
+            );
+            if !self.config.output(&name).is_some_and(|c| c.off) {
+                if let Some(device) = tty_of(&mut self.backend).and_then(|t| t.device.as_mut()) {
+                    device.disabled.remove(&crtc);
+                }
+                self.connector_connected(connector, crtc);
+            }
+        }
+        self.arrange_outputs();
     }
 
     fn center_pointer(&mut self) {
@@ -618,7 +740,7 @@ impl State {
             return;
         };
         let items = self.render_items();
-        let banner = self.banner();
+        let banner = self.banner(&output);
         let pointer = self.seat.get_pointer().expect("seat has a pointer");
         let pointer_pos = pointer.current_location();
         let cursor_status = self.cursor_status.clone();
@@ -657,6 +779,7 @@ impl State {
             scale,
             banner.as_ref(),
             output.current_mode().map_or(0, |m| m.size.w),
+            Some(&output.name()),
         ));
         let result = surface.drm_output.render_frame(
             &mut renderer,

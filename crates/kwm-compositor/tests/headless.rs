@@ -25,12 +25,17 @@ impl Kwm {
     }
 
     fn start_with_env(name: &str, config: &str, env: &[(&str, &str)]) -> Kwm {
+        Kwm::start_full(name, config, env, "1280x720")
+    }
+
+    /// `sizes` gives one screen per entry: "1280x720,1600x1200".
+    fn start_full(name: &str, config: &str, env: &[(&str, &str)], sizes: &str) -> Kwm {
         let dir = std::env::temp_dir().join(format!("kwm-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("cfg/kwm")).unwrap();
         std::fs::write(dir.join("cfg/kwm/config.toml"), config).unwrap();
         let child = Command::new(KWM)
-            .args(["--backend", "headless", "--size", "1280x720"])
+            .args(["--backend", "headless", "--size", sizes])
             .env("XDG_RUNTIME_DIR", &dir)
             .env("XDG_CONFIG_HOME", dir.join("cfg"))
             .env_remove("WAYLAND_DISPLAY")
@@ -127,9 +132,16 @@ impl Kwm {
     }
 
     fn screenshot(&self) -> Image {
+        self.screenshot_of(None)
+    }
+
+    fn screenshot_of(&self, output: Option<&str>) -> Image {
         let path = self.dir.join("shot.png");
         assert_eq!(
-            self.send(Request::Screenshot { path: path.clone() }),
+            self.send(Request::Screenshot {
+                path: path.clone(),
+                output: output.map(str::to_string),
+            }),
             Reply::Ok
         );
         Image::read(&path)
@@ -267,7 +279,8 @@ fn bad_requests_get_errors() {
     ));
     assert!(matches!(
         kwm.send(Request::Screenshot {
-            path: "/nonexistent/dir/x.png".into()
+            path: "/nonexistent/dir/x.png".into(),
+            output: None,
         }),
         Reply::Error { .. }
     ));
@@ -795,5 +808,77 @@ fn a_broken_config_at_start_falls_back_to_the_defaults() {
     let kwm = Kwm::start("broken-start", "[layout]\ngap = [1, 2]\n");
     kwm.wait_for(|shot| reddish(shot.rgb(640, 30)), "a red error banner");
     kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+}
+
+fn outputs(kwm: &Kwm) -> Vec<(String, i32, i32, i32, i32, f64, bool)> {
+    let Reply::Outputs { outputs } = kwm.send(Request::Outputs) else {
+        panic!("no output list");
+    };
+    outputs
+        .into_iter()
+        .map(|o| (o.name, o.x, o.y, o.width, o.height, o.scale, o.focused))
+        .collect()
+}
+
+#[test]
+fn screens_share_workspaces_and_each_has_its_own_layout() {
+    let config = "[animations]\nenabled = false\n[outputs.\"HEADLESS-2\"]\nscale = 2.0\n";
+    let kwm = Kwm::start_full("screens", config, &[], "1280x720,1600x1200");
+    let one = |focused| ("HEADLESS-1".to_string(), 0, 0, 1280, 720, 1.0, focused);
+    let two = |x, focused| ("HEADLESS-2".to_string(), x, 0, 800, 600, 2.0, focused);
+    assert_eq!(outputs(&kwm), vec![one(true), two(1280, false)]);
+
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.action("focus-output-right");
+    assert_eq!(outputs(&kwm), vec![one(false), two(1280, true)]);
+    kwm.spawn_client("green", "00ff00");
+    kwm.expect_geometry("green", (1288, 8, 388, 584));
+    let on = |output: &str, x, y, color| {
+        wait_for(Duration::from_secs(5), || {
+            close(kwm.screenshot_of(Some(output)).rgb(x, y), color).then_some(())
+        })
+        .unwrap_or_else(|| {
+            let got = kwm.screenshot_of(Some(output)).rgb(x, y);
+            panic!("{output} at {x},{y}: want {color:?}, got {got:?}")
+        })
+    };
+    on("HEADLESS-2", 400, 600, GREEN);
+    on("HEADLESS-1", 320, 360, RED);
+
+    // One workspace switch changes every screen.
+    kwm.action("focus-workspace 2");
+    assert!(!kwm.window("red").visible && !kwm.window("green").visible);
+    on("HEADLESS-2", 400, 600, CLEAR);
+    kwm.action("focus-workspace 1");
+    assert!(kwm.window("green").focused);
+
+    kwm.action("set-layout master");
+    let Reply::Workspaces { workspaces } = kwm.send(Request::Workspaces) else {
+        panic!("no workspace list");
+    };
+    assert_eq!(workspaces[0].layout, "master");
+    assert_eq!(workspaces[0].windows.len(), 2);
+    kwm.action("focus-output-left");
+    let Reply::Workspaces { workspaces } = kwm.send(Request::Workspaces) else {
+        panic!("no workspace list");
+    };
+    assert_eq!(workspaces[0].layout, "scrolling");
+
+    // The window follows when sent to the other screen.
+    kwm.action("focus-output-right");
+    kwm.action("move-to-output-left");
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+    assert!(kwm.window("green").focused);
+    assert_eq!(outputs(&kwm), vec![one(true), two(1280, false)]);
+
+    // Screens move when the config says so.
+    let path = kwm.dir.join("cfg/kwm/config.toml");
+    std::fs::write(&path, format!("{config}position = {{ x = -800, y = 0 }}\n")).unwrap();
+    wait_for(Duration::from_secs(5), || {
+        (outputs(&kwm) == vec![one(true), two(-800, false)]).then_some(())
+    })
+    .unwrap_or_else(|| panic!("screens did not move: {:?}", outputs(&kwm)));
     kwm.expect_geometry("red", (8, 8, 628, 704));
 }

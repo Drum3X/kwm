@@ -5,6 +5,7 @@ mod handlers;
 mod input;
 mod ipc;
 mod notice;
+mod outputs;
 mod render;
 mod snapshot;
 mod spawn;
@@ -49,9 +50,9 @@ struct Cli {
     #[arg(long)]
     config: Option<PathBuf>,
 
-    /// Output size for the headless backend.
-    #[arg(long, default_value = "1920x1080", value_parser = parse_size)]
-    size: (i32, i32),
+    /// Screen sizes for the headless backend, one per screen: 1920x1080,1280x1024
+    #[arg(long, default_value = "1920x1080", value_parser = parse_size, value_delimiter = ',')]
+    size: Vec<(i32, i32)>,
 
     /// Program to start once the compositor is ready (repeatable).
     #[arg(long = "spawn", value_name = "COMMAND")]
@@ -90,9 +91,11 @@ enum MsgCmd {
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         action: Vec<String>,
     },
-    /// Save the first output as a PNG file.
+    /// Save a screen (the first one by default) as a PNG file.
     Screenshot {
         path: PathBuf,
+        #[arg(long)]
+        output: Option<String>,
     },
     /// Press or release a key by its Linux evdev code, e.g. `kwm msg key 31 down` for S.
     Key {
@@ -130,8 +133,9 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
         MsgCmd::Action { action } => Request::Action {
             action: action.join(" "),
         },
-        MsgCmd::Screenshot { path } => Request::Screenshot {
+        MsgCmd::Screenshot { path, output } => Request::Screenshot {
             path: std::path::absolute(&path)?,
+            output,
         },
         MsgCmd::Key { code, state } => Request::Key {
             code,
@@ -167,7 +171,17 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
         }
         Reply::Outputs { outputs } => {
             for o in outputs {
-                println!("{} {}x{} scale {}", o.name, o.width, o.height, o.scale);
+                println!(
+                    "{}{} {}x{}+{}+{} scale {} {:.2} Hz",
+                    if o.focused { "*" } else { " " },
+                    o.name,
+                    o.width,
+                    o.height,
+                    o.x,
+                    o.y,
+                    o.scale,
+                    o.refresh
+                );
             }
         }
         Reply::Workspaces { workspaces } => {
@@ -242,7 +256,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     match backend_kind {
         BackendKind::Winit => backend::winit::init(&mut event_loop, &mut state)?,
         BackendKind::Tty => backend::tty::init(&mut event_loop, &mut state)?,
-        BackendKind::Headless => backend::headless::init(&mut event_loop, &mut state, cli.size)?,
+        BackendKind::Headless => backend::headless::init(&mut event_loop, &mut state, &cli.size)?,
     }
 
     for cmd in state.config.startup.clone() {

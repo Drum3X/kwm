@@ -24,9 +24,11 @@ pub enum Request {
     Action {
         action: String,
     },
-    /// Renders the first output into a PNG file.
+    /// Renders a screen (the first one when not given) into a PNG file.
     Screenshot {
         path: PathBuf,
+        #[serde(default)]
+        output: Option<String>,
     },
     /// Feeds a key event through the normal keyboard path, as if typed. `code` is the Linux
     /// evdev key code (KEY_A is 30). Meant for tests and debugging.
@@ -90,9 +92,19 @@ pub struct WorkspaceInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OutputInfo {
     pub name: String,
+    #[serde(default)]
+    pub x: i32,
+    #[serde(default)]
+    pub y: i32,
     pub width: i32,
     pub height: i32,
     pub scale: f64,
+    /// Refresh rate in Hz.
+    #[serde(default)]
+    pub refresh: f64,
+    /// Keyboard focus and new windows go to this screen.
+    #[serde(default)]
+    pub focused: bool,
 }
 
 #[derive(Debug)]

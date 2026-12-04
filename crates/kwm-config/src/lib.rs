@@ -2,12 +2,14 @@
 
 mod action;
 mod anim;
+mod output;
 mod rule;
 
 use std::{collections::BTreeMap, fmt, path::Path};
 
 pub use action::Action;
 pub use anim::{Anim, Animations, Style};
+pub use output::{Mode as OutputMode, Output, Transform as OutputTransform};
 pub use rule::{Rule, WindowSettings, settings_for};
 use serde::Deserialize;
 
@@ -26,6 +28,7 @@ pub struct Config {
     pub workspaces: Workspaces,
     pub rules: Vec<Rule>,
     pub animations: Animations,
+    pub outputs: Vec<Output>,
     pub binds: Vec<Bind>,
 }
 
@@ -102,6 +105,7 @@ struct RawConfig {
     workspaces: Option<RawWorkspaces>,
     rules: Option<Vec<rule::RawRule>>,
     animations: Option<anim::RawAnimations>,
+    outputs: Option<BTreeMap<String, output::RawOutput>>,
     binds: Option<BTreeMap<String, String>>,
 }
 
@@ -181,6 +185,11 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Settings for the screen named `name`, if the config has any.
+    pub fn output(&self, name: &str) -> Option<&Output> {
+        self.outputs.iter().find(|o| o.name == name)
+    }
+
     /// Parses a user config and merges it over the built-in defaults.
     pub fn parse(user: &str) -> Result<Self, Error> {
         let base: RawConfig =
@@ -306,6 +315,10 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         user.animations.unwrap_or_default(),
     )?;
 
+    let mut raw_outputs = base.outputs.unwrap_or_default();
+    raw_outputs.extend(user.outputs.unwrap_or_default());
+    let outputs = output::parse(raw_outputs)?;
+
     let rules = base
         .rules
         .unwrap_or_default()
@@ -349,6 +362,7 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         workspaces,
         rules,
         animations,
+        outputs,
         binds,
     })
 }
@@ -454,6 +468,43 @@ mod tests {
             ..Mods::default()
         };
         assert_eq!(bind(&c, sx, "x"), Some(&Action::Quit));
+    }
+
+    #[test]
+    fn screens() {
+        let c = Config::parse(
+            "[outputs.\"eDP-1\"]\nscale = 1.3\nmode = \"1920x1080@144\"\n[outputs.\"HDMI-A-1\"]\nposition = { x = -1920, y = 0 }\ntransform = \"90\"\noff = true",
+        )
+        .unwrap();
+        let e = c.output("eDP-1").unwrap();
+        assert_eq!(e.scale, Some(1.3));
+        assert_eq!(e.mode.unwrap().refresh, Some(144.0));
+        assert_eq!(
+            (e.mode.unwrap().width, e.mode.unwrap().height),
+            (1920, 1080)
+        );
+        let h = c.output("HDMI-A-1").unwrap();
+        assert!(h.off && h.position == Some((-1920, 0)));
+        assert_eq!(h.transform, OutputTransform::Rotate90);
+        assert!(c.output("DP-1").is_none());
+        for bad in [
+            "scale = 9.0",
+            "mode = \"wide\"",
+            "transform = \"sideways\"",
+            "zoom = 2",
+        ] {
+            assert!(
+                Config::parse(&format!("[outputs.x]\n{bad}")).is_err(),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            Config::parse("[outputs.x]\nscale = 1.33333")
+                .unwrap()
+                .outputs[0]
+                .scale,
+            Some(160.0 / 120.0)
+        );
     }
 
     #[test]

@@ -50,6 +50,7 @@ pub fn output_elements<R>(
     output_scale: f64,
     notice: Option<&Banner>,
     output_width: i32,
+    output_name: Option<&str>,
 ) -> Vec<OutputElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
@@ -76,6 +77,11 @@ where
     }
     let mut windows = Vec::new();
     for item in items.iter().rev() {
+        if let (Some(only), Some(name)) = (&item.output, output_name)
+            && only != name
+        {
+            continue;
+        }
         let [x, y, w, h] = item.rect;
         let at: Point<f64, Logical> = (x - output_loc.x as f64, y - output_loc.y as f64).into();
         let origin = at.to_physical_precise_round(scale);
@@ -151,28 +157,42 @@ where
 }
 
 impl State {
-    /// The notice banner for the first output, if one is showing.
-    pub fn banner(&mut self) -> Option<Banner> {
-        let output = self.space.outputs().next()?.clone();
+    /// The notice banner, shown on the focused screen.
+    pub fn banner(&mut self, output: &Output) -> Option<Banner> {
+        if self.space.outputs().count() > 1 && output.name() != self.workspaces.focused_screen() {
+            return None;
+        }
         let width = output.current_mode()?.size.w;
         self.notice_picture(width, output.current_scale().integer_scale())
     }
 
-    pub fn screenshot(&mut self, path: &Path) -> anyhow::Result<()> {
+    /// Saves screen `output` (the first one by default) as a PNG file.
+    pub fn screenshot(&mut self, path: &Path, output: Option<&str>) -> anyhow::Result<()> {
+        let output = match output {
+            Some(name) => self
+                .output_named(name)
+                .cloned()
+                .ok_or_else(|| anyhow!("no screen named {name}"))?,
+            None => self
+                .space
+                .outputs()
+                .next()
+                .cloned()
+                .ok_or_else(|| anyhow!("no screen"))?,
+        };
         let items = self.render_items();
-        let banner = self.banner();
+        let banner = self.banner(&output);
         let (width, height, rgba) = match &mut self.backend {
             Backend::Headless(data) => {
                 capture::<_, smithay::reexports::pixman::Image<'static, 'static>>(
                     &mut data.renderer,
-                    &data.output,
+                    &output,
                     &self.space,
                     &items,
                     banner.as_ref(),
                 )?
             }
             Backend::Winit(data) => {
-                let output = data.output.clone();
                 capture::<_, smithay::backend::renderer::gles::GlesRenderbuffer>(
                     data.backend.renderer(),
                     &output,
@@ -182,12 +202,6 @@ impl State {
                 )?
             }
             Backend::Tty(tty) => {
-                let output = self
-                    .space
-                    .outputs()
-                    .next()
-                    .cloned()
-                    .ok_or_else(|| anyhow!("no screen"))?;
                 let primary = tty.primary;
                 let mut renderer = tty
                     .gpus
@@ -238,9 +252,14 @@ where
         output.current_scale().fractional_scale(),
         banner,
         mode.size.w,
+        Some(&output.name()),
     );
     let mut framebuffer = renderer.bind(&mut buffer).context("binding the buffer")?;
-    let mut tracker = OutputDamageTracker::new(mode.size, 1.0, smithay::utils::Transform::Normal);
+    let mut tracker = OutputDamageTracker::new(
+        mode.size,
+        output.current_scale().fractional_scale(),
+        smithay::utils::Transform::Normal,
+    );
     tracker
         .render_output(renderer, &mut framebuffer, 0, &elements, CLEAR_COLOR)
         .map_err(|e| anyhow!("rendering: {e:?}"))?;

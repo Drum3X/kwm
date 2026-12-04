@@ -9,6 +9,10 @@ pub enum Action {
     CloseWindow,
     Quit,
     ReloadConfig,
+    /// Moves keyboard focus to the neighbouring screen.
+    FocusOutput(Direction),
+    /// Moves the focused window to the neighbouring screen and follows it.
+    MoveToOutput(Direction),
     Layout(Command),
 }
 
@@ -42,6 +46,14 @@ impl FromStr for Action {
             "switch-focus-floating" => layout(Command::SwitchFocusFloating),
             "quit" => no_arg(Action::Quit),
             "reload-config" => no_arg(Action::ReloadConfig),
+            "focus-output-left" => no_arg(Action::FocusOutput(Left)),
+            "focus-output-right" => no_arg(Action::FocusOutput(Right)),
+            "focus-output-up" => no_arg(Action::FocusOutput(Up)),
+            "focus-output-down" => no_arg(Action::FocusOutput(Down)),
+            "move-to-output-left" => no_arg(Action::MoveToOutput(Left)),
+            "move-to-output-right" => no_arg(Action::MoveToOutput(Right)),
+            "move-to-output-up" => no_arg(Action::MoveToOutput(Up)),
+            "move-to-output-down" => no_arg(Action::MoveToOutput(Down)),
             "focus-left" => layout(Command::Focus(Left)),
             "focus-right" => layout(Command::Focus(Right)),
             "focus-up" => layout(Command::Focus(Up)),
@@ -148,6 +160,8 @@ impl fmt::Display for Action {
             Action::CloseWindow => f.write_str("close-window"),
             Action::Quit => f.write_str("quit"),
             Action::ReloadConfig => f.write_str("reload-config"),
+            Action::FocusOutput(d) => write!(f, "focus-output-{}", dir(d)),
+            Action::MoveToOutput(d) => write!(f, "move-to-output-{}", dir(d)),
             Action::Layout(c) => match c {
                 Command::Focus(d) => write!(f, "focus-{}", dir(d)),
                 Command::Move(d) => write!(f, "move-{}", dir(d)),
@@ -213,6 +227,8 @@ mod tests {
             "move-to-workspace 1",
             "focus-workspace-next",
             "move-to-workspace-previous",
+            "focus-output-left",
+            "move-to-output-down",
         ] {
             let a: Action = s.parse().unwrap();
             let again: Action = a.to_string().parse().unwrap();

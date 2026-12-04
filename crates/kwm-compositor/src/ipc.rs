@@ -125,9 +125,13 @@ impl State {
                         let geo = self.space.output_geometry(o)?;
                         Some(OutputInfo {
                             name: o.name(),
+                            x: geo.loc.x,
+                            y: geo.loc.y,
                             width: geo.size.w,
                             height: geo.size.h,
                             scale: o.current_scale().fractional_scale(),
+                            refresh: o.current_mode().map_or(0.0, |m| m.refresh as f64 / 1000.0),
+                            focused: o.name() == self.workspaces.focused_screen(),
                         })
                     })
                     .collect(),
@@ -173,11 +177,11 @@ impl State {
                 }
                 Reply::Ok
             }
-            Request::Screenshot { path } => {
+            Request::Screenshot { path, output } => {
                 if self.needs_relayout {
                     self.relayout();
                 }
-                match self.screenshot(&path) {
+                match self.screenshot(&path, output.as_deref()) {
                     Ok(()) => Reply::Ok,
                     Err(e) => Reply::Error {
                         message: format!("{e:#}"),

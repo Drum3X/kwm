@@ -345,3 +345,9 @@ impl WaylandDndGrabHandler for State {
 impl OutputHandler for State {}
 
 smithay::delegate_dispatch2!(State);
+
+impl smithay::wayland::fractional_scale::FractionalScaleHandler for State {
+    fn new_fractional_scale(&mut self, _surface: WlSurface) {
+        self.needs_relayout = true;
+    }
+}

@@ -49,7 +49,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, state: &mut State) -> an
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
-    state.space.map_output(&output, (0, 0));
+    state.add_output(&output);
 
     let formats = backend.renderer().dmabuf_formats();
     let node = EGLDevice::device_for_display(backend.renderer().egl_context().display())
@@ -112,7 +112,13 @@ impl State {
             self.relayout();
         }
         let items = self.render_items();
-        let banner = self.banner();
+        let banner = match &self.backend {
+            Backend::Winit(data) => {
+                let output = data.output.clone();
+                self.banner(&output)
+            }
+            _ => None,
+        };
         let output_loc = self
             .space
             .outputs()
@@ -130,6 +136,7 @@ impl State {
             data.output.current_scale().fractional_scale(),
             banner.as_ref(),
             data.output.current_mode().map_or(0, |m| m.size.w),
+            None,
         );
         let rendered = {
             let (renderer, mut framebuffer) = match data.backend.bind() {
