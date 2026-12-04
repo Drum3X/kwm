@@ -17,11 +17,12 @@ if [[ "${1:-}" != "--inner" ]]; then
   [[ -d ~/.config/kwm ]] && cp -r ~/.config/kwm "$base/config/"
   run=$(mktemp -d "${XDG_RUNTIME_DIR:?}/kwmp.XXXX")
   unit=kwm-plasma-$$
-  trap 'systemctl --user stop "$unit.scope" 2>/dev/null || true; rm -rf "$run" "$base"' EXIT
+  trap 'systemctl --user stop "$unit.scope" 2>/dev/null || true; rm -rf "$run"' EXIT
   hostwl="$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:?}"
-  echo "kwm log: $base/kwm.log"
+  echo "logs: $base (kwm.log, plasmashell.log, session.log)"
   systemd-run --user --scope --quiet --unit "$unit" -- \
-    dbus-run-session -- "$0" --inner "$base" "$run" "$hostwl" "$@" || true
+    dbus-run-session -- "$0" --inner "$base" "$run" "$hostwl" "$@" \
+    >"$base/session.log" 2>&1 || true
   exit 0
 fi
 
