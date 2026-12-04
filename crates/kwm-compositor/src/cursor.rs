@@ -17,10 +17,12 @@ pub struct Cursors {
     buffers: HashMap<(String, u32, usize), MemoryRenderBuffer>,
 }
 
-/// A cursor frame ready to draw, with its hotspot in physical pixels.
+/// A cursor frame ready to draw: its hotspot in physical pixels and the logical size to draw
+/// it at, so it has the theme's size at any scale, fractional ones too.
 pub struct CursorFrame {
     pub buffer: MemoryRenderBuffer,
-    pub hotspot: (i32, i32),
+    pub hotspot: (f64, f64),
+    pub size: (i32, i32),
 }
 
 impl Default for Cursors {
@@ -40,7 +42,7 @@ impl Default for Cursors {
 }
 
 impl Cursors {
-    pub fn frame(&mut self, name: &str, scale: u32, time: Duration) -> CursorFrame {
+    pub fn frame(&mut self, name: &str, scale: f64, time: Duration) -> CursorFrame {
         self.load(name);
         self.load("default");
         let images = match self.loaded[name].is_empty() {
@@ -50,12 +52,16 @@ impl Cursors {
         if images.is_empty() {
             return fallback();
         }
-        let size = self.size * scale.max(1);
+        let target = self.size as f64 * scale;
         let nearest = images
             .iter()
-            .min_by_key(|i| (i.size as i64 - size as i64).abs())
-            .map(|i| i.size)
-            .unwrap_or(size);
+            .min_by(|a, b| {
+                (a.size as f64 - target)
+                    .abs()
+                    .total_cmp(&(b.size as f64 - target).abs())
+            })
+            .map(|i| i.size.max(1))
+            .unwrap_or(1);
         let frames: Vec<(usize, &Image)> = images
             .iter()
             .enumerate()
@@ -76,7 +82,14 @@ impl Cursors {
             })
             .copied()
             .unwrap_or(frames[0]);
-        let hotspot = (image.xhot as i32, image.yhot as i32);
+        // Physical pixels per pixel of the image, and logical size per pixel of it.
+        let k = target / nearest as f64;
+        let logical = self.size as f64 / nearest as f64;
+        let hotspot = (image.xhot as f64 * k, image.yhot as f64 * k);
+        let size = (
+            (image.width as f64 * logical).round() as i32,
+            (image.height as f64 * logical).round() as i32,
+        );
         let key = (name.to_string(), nearest, index);
         let buffer = match self.buffers.get(&key) {
             Some(b) => b.clone(),
@@ -93,7 +106,11 @@ impl Cursors {
                 buffer
             }
         };
-        CursorFrame { buffer, hotspot }
+        CursorFrame {
+            buffer,
+            hotspot,
+            size,
+        }
     }
 
     fn load(&mut self, name: &str) {
@@ -132,6 +149,43 @@ fn fallback() -> CursorFrame {
             Transform::Normal,
             None,
         ),
-        hotspot: (0, 0),
+        hotspot: (0.0, 0.0),
+        size: (N as i32, N as i32),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(size: u32, hot: u32) -> Image {
+        Image {
+            size,
+            width: size,
+            height: size,
+            xhot: hot,
+            yhot: hot,
+            delay: 0,
+            pixels_rgba: vec![0; (size * size * 4) as usize],
+            pixels_argb: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn cursors_keep_their_size_at_any_scale() {
+        let mut c = Cursors {
+            size: 24,
+            ..Default::default()
+        };
+        c.loaded
+            .insert("default".into(), vec![image(24, 4), image(48, 8)]);
+        let f = c.frame("default", 1.25, Duration::ZERO);
+        assert_eq!(f.size, (24, 24));
+        assert_eq!(f.hotspot, (5.0, 5.0));
+        let f = c.frame("default", 2.0, Duration::ZERO);
+        assert_eq!(f.size, (24, 24));
+        assert_eq!(f.hotspot, (8.0, 8.0));
+        let f = c.frame("kwm-test-no-such-cursor", 1.0, Duration::ZERO);
+        assert_eq!((f.size, f.hotspot), ((24, 24), (4.0, 4.0)));
     }
 }

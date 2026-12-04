@@ -333,14 +333,14 @@ where
         }
         CursorImageStatus::Named(_) => {
             let frame = named();
-            let at = pos - Point::from((frame.hotspot.0 as f64, frame.hotspot.1 as f64));
+            let at = pos - Point::from(frame.hotspot);
             match MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
                 at,
                 &frame.buffer,
                 None,
                 None,
-                None,
+                Some(frame.size.into()),
                 Kind::Cursor,
             ) {
                 Ok(e) => vec![OutputElement::Notice(e)],

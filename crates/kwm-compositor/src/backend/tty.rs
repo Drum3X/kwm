@@ -768,7 +768,7 @@ impl State {
             elements.extend(crate::render::cursor_elements(
                 &mut renderer,
                 &cursor_status,
-                || cursors.frame(name, scale.ceil() as u32, time),
+                || cursors.frame(name, scale, time),
                 pos,
                 Scale::from(scale),
             ));
