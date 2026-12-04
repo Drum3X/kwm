@@ -106,7 +106,8 @@ impl Scrolling {
         if let Some((i, kept, right)) = self.pin
             && let Some(&(cx, cw)) = xs.get(i)
         {
-            self.view_offset = if right { cx + cw } else { cx } - kept;
+            let pinned = if right { cx + cw } else { cx } - kept;
+            self.view_offset = pinned.max(cx - (usable - cw).max(0.0)).min(cx);
             return;
         }
         let (last_x, last_w) = xs[xs.len() - 1];
