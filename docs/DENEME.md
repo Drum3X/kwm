@@ -526,6 +526,19 @@ Kontrol listesi:
 4. Sistem tepsisindeki ses ya da ağ simgesine tıkla: açılır pencere doğru yerde çıkmalı.
 5. kwm penceresini kapatınca hepsi kapanmalı.
 
+### 4.2: Görev çubuğu
+
+- Açık pencereler Plasma'nın görev çubuğunda görünür: simgesi, başlığı ve hangisinin etkin olduğu. Başlık değişince (örneğin Dolphin'de klasör değiştirince) görev çubuğu da güncellenir.
+- Görev çubuğunda bir pencereye tıklayınca o pencere etkinleşir; başka bir çalışma alanındaysa oraya geçilir. Sağ tık menüsündeki "Kapat" pencereyi kapatır.
+- Henüz yok: küçültme (döşeme düzeninde küçültülmüş pencerenin yeri yok; ileride düşünülecek), pencerelerin sanal masaüstüne göre süzülmesi (4.3).
+
+Kontrol listesi (Plasma'dayken `scripts/plasma-nested`; kwm Plasma'nın içinde pencere olarak açılır):
+
+1. Konsole ve Dolphin aç. İkisi de görev çubuğunda görünmeli; son açılan vurgulu olmalı.
+2. Görev çubuğunda diğerine tıkla: o pencere odaklanmalı ve vurgusu geçmeli.
+3. Dolphin'de başka bir klasöre geç: görev çubuğundaki başlık (üstüne gelince) değişmeli.
+4. Görev çubuğunda bir pencereye sağ tıklayıp "Kapat"ı seç: pencere kapanmalı ve görev çubuğundan kalkmalı.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

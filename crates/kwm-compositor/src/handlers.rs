@@ -91,6 +91,7 @@ impl CompositorHandler for State {
                 self.floating_size_known(id);
                 if size.w > 0 && size.h > 0 {
                     self.start_open_animation(id);
+                    self.announce_window(id);
                 }
             }
         }
@@ -215,8 +216,12 @@ impl XdgShellHandler for State {
         }
     }
 
-    fn app_id_changed(&mut self, _surface: ToplevelSurface) {}
-    fn title_changed(&mut self, _surface: ToplevelSurface) {}
+    fn app_id_changed(&mut self, _surface: ToplevelSurface) {
+        self.update_task_managers();
+    }
+    fn title_changed(&mut self, _surface: ToplevelSurface) {
+        self.update_task_managers();
+    }
 }
 
 impl State {

@@ -178,7 +178,7 @@ Parçalar: 3.1 TTY'den tek ekran: udev/DRM, libseat, libinput, kwm'in çizdiği 
 
 ### Aşama 4: Plasma shell (ilk günlük kullanım hedefi)
 
-Parçalar: 4.1 panel ve masaüstü: layer-shell, kde_output_order_v1, kde_primary_output_v1, org_kde_plasma_shell rolleri ve konumları (applet popup, bildirim, OSD düzene girmeden Plasma'nın istediği yerde), kde_screen_edge_v1 (şimdilik boş), xdg-activation; protokol tanımları plasma-wayland-protocols 1.23.0'dan kopyalandı (2026-12-04 yazıldı; iç içe denemede panel, duvar kağıdı, takvim ve Konsole çalıştı); 4.2 görev çubuğu (plasma_window_management); 4.3 sanal masaüstleri ve Pager; 4.4 global kısayollar; 4.5 SDDM oturumu, systemd servisi, otomatik gizlenen paneller.
+Parçalar: 4.1 panel ve masaüstü: layer-shell, kde_output_order_v1, kde_primary_output_v1, org_kde_plasma_shell rolleri ve konumları (applet popup, bildirim, OSD düzene girmeden Plasma'nın istediği yerde); Plasma'nın konum verdiği pencereler (panel ayarları) de düzene girmiyor; kenardaki paneller alan ayırmasa da pencereler altına girmiyor (avoid_panels), kde_screen_edge_v1 (şimdilik boş), xdg-activation; protokol tanımları plasma-wayland-protocols 1.23.0'dan kopyalandı (2026-12-04 tamamlandı ve onaylandı); 4.2 görev çubuğu (2026-12-04 yazıldı: org_kde_plasma_window_management 21; pencereler başlık, uygulama, pid, etkinlik ve konumla duyuruluyor, görev çubuğundan etkinleştirme ve kapatma; küçültme yok); 4.3 sanal masaüstleri ve Pager; 4.4 global kısayollar; 4.5 SDDM oturumu, systemd servisi, otomatik gizlenen paneller.
 
 - SDDM'de "Plasma (kwm)" oturumu.
 - İlk hedef: `scripts/plasmashell-nested.sh` ile iç içe kwm'de plasmashell'in panel ve masaüstünü çizmesi (layer-shell + `kde_output_order_v1` + `org_kde_plasma_shell`).
