@@ -77,6 +77,10 @@ pub enum Command {
         dy: f64,
         from_top: bool,
     },
+    /// A touchpad gesture scrolls the view by this many logical pixels (scrolling layout).
+    ScrollView(f64),
+    /// The gesture ended, moving this many pixels per second; the view settles on a column.
+    EndScrollView(f64),
 }
 
 #[derive(Debug, Clone, PartialEq)]

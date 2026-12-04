@@ -179,6 +179,8 @@ impl fmt::Display for Action {
                 Command::SetLayout(k) => write!(f, "set-layout {k}"),
                 Command::AdjustMasterCount(d) => write!(f, "master-count {d:+}"),
                 Command::Resize { dx, dy, .. } => write!(f, "resize {dx} {dy}"),
+                Command::ScrollView(dx) => write!(f, "scroll-view {dx}"),
+                Command::EndScrollView(v) => write!(f, "end-scroll-view {v}"),
                 Command::ToggleFloating => f.write_str("toggle-floating"),
                 Command::Undo => f.write_str("undo"),
                 Command::Redo => f.write_str("redo"),

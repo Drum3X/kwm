@@ -146,6 +146,25 @@ impl State {
                 }
                 Err(message) => Reply::Error { message },
             },
+            Request::Swipe {
+                phase,
+                fingers,
+                dx,
+                dy,
+                time_us,
+            } => {
+                use kwm_ipc::SwipePhase;
+                match phase {
+                    SwipePhase::Begin => self.swipe_begin(fingers),
+                    SwipePhase::Update => self.swipe_update(dx, dy, time_us),
+                    SwipePhase::End => self.swipe_end(false),
+                    SwipePhase::Cancel => self.swipe_end(true),
+                }
+                if self.needs_relayout {
+                    self.relayout();
+                }
+                Reply::Ok
+            }
             Request::Key { code, pressed } => {
                 let state = if pressed {
                     KeyState::Pressed

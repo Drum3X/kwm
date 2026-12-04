@@ -882,3 +882,92 @@ fn screens_share_workspaces_and_each_has_its_own_layout() {
     .unwrap_or_else(|| panic!("screens did not move: {:?}", outputs(&kwm)));
     kwm.expect_geometry("red", (8, 8, 628, 704));
 }
+
+fn swipe(kwm: &Kwm, fingers: u32, steps: u32, dx: f64) {
+    use kwm_ipc::SwipePhase::*;
+    let send = |phase, dx, time_us| {
+        assert_eq!(
+            kwm.send(Request::Swipe {
+                phase,
+                fingers,
+                dx,
+                dy: 0.0,
+                time_us,
+            }),
+            Reply::Ok
+        );
+    };
+    send(Begin, 0.0, 0);
+    for i in 1..=steps {
+        send(Update, dx, i as u64 * 20_000);
+    }
+    send(End, 0.0, 0);
+}
+
+fn active_workspace(kwm: &Kwm) -> usize {
+    let Reply::Workspaces { workspaces } = kwm.send(Request::Workspaces) else {
+        panic!("no workspace list");
+    };
+    workspaces.iter().find(|w| w.active).unwrap().number
+}
+
+#[test]
+fn touchpad_swipes_scroll_the_view_and_switch_workspaces() {
+    let kwm = Kwm::start("swipes", "[animations]\nenabled = false\n");
+    for (app, color) in [("red", "ff0000"), ("green", "00ff00"), ("blue", "0000ff")] {
+        kwm.spawn_client(app, color);
+        kwm.wait_for_window(app);
+    }
+    kwm.action("focus-first");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+
+    // Three fingers to the left: the view follows and settles on the next column.
+    swipe(&kwm, 3, 15, -10.0);
+    kwm.expect_geometry("green", (8, 8, 628, 704));
+    assert!(kwm.window("green").focused);
+
+    // Four fingers far enough to the left: the next workspace.
+    swipe(&kwm, 4, 25, -10.0);
+    assert_eq!(active_workspace(&kwm), 2);
+    assert!(!kwm.window("green").visible);
+    // A short swipe back is not enough and stays.
+    swipe(&kwm, 4, 5, 10.0);
+    assert_eq!(active_workspace(&kwm), 2);
+    swipe(&kwm, 4, 25, 10.0);
+    assert_eq!(active_workspace(&kwm), 1);
+    // Two fingers are left to the programs (scrolling).
+    swipe(&kwm, 2, 25, -10.0);
+    assert_eq!(active_workspace(&kwm), 1);
+}
+
+#[test]
+fn a_held_workspace_swipe_shows_both_workspaces() {
+    use kwm_ipc::SwipePhase::*;
+    let kwm = Kwm::start("held-swipe", "");
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.action("focus-workspace 2");
+    kwm.spawn_client("green", "00ff00");
+    kwm.expect_geometry("green", (8, 8, 628, 704));
+    kwm.action("focus-workspace 1");
+    kwm.wait_for_pixels(&[((320, 360), RED)]);
+
+    let send = |phase, dx: f64, t: u64| {
+        kwm.send(Request::Swipe {
+            phase,
+            fingers: 4,
+            dx,
+            dy: 0.0,
+            time_us: t * 20_000,
+        })
+    };
+    send(Begin, 0.0, 0);
+    for t in 1..=15 {
+        send(Update, -10.0, t);
+    }
+    // Half way: the first workspace has slid half out to the left, the second half in.
+    kwm.wait_for_pixels(&[((320, 360), CLEAR), ((900, 360), GREEN)]);
+    send(End, 0.0, 16);
+    kwm.wait_for_pixels(&[((320, 360), GREEN)]);
+    assert_eq!(active_workspace(&kwm), 2);
+}

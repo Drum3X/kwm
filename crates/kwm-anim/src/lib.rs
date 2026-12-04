@@ -286,6 +286,18 @@ impl Animated {
         };
     }
 
+    /// A value at `value` moving at `velocity` (units per second) at `now`, so that the next
+    /// [`Animated::set_target`] carries that speed on, as when a gesture lets go.
+    pub fn moving(value: f64, velocity: f64, now: Duration) -> Self {
+        Self {
+            from: value,
+            to: value,
+            velocity,
+            motion: Motion::Spring(SpringParams::default()),
+            start: now,
+        }
+    }
+
     /// Moves straight to `to` with no animation.
     pub fn jump(&mut self, to: f64) {
         *self = Self::new(to);
@@ -348,6 +360,20 @@ mod tests {
             damping_ratio,
             stiffness,
         })
+    }
+
+    #[test]
+    fn a_released_gesture_keeps_its_speed() {
+        let mut a = Animated::moving(50.0, 400.0, ms(100));
+        a.set_target(50.0 + 1e-9, ms(100), spring(1.0, 800.0));
+        let ahead = a.value(ms(110));
+        assert!(ahead > 52.0, "{ahead}");
+        let mut b = Animated::moving(50.0, 0.0, ms(100));
+        b.set_target(100.0, ms(100), spring(1.0, 800.0));
+        let mut c = Animated::moving(50.0, 800.0, ms(100));
+        c.set_target(100.0, ms(100), spring(1.0, 800.0));
+        assert!(c.value(ms(120)) > b.value(ms(120)));
+        assert!(c.is_done(ms(2000)) && c.value(ms(2000)) == 100.0);
     }
 
     #[test]

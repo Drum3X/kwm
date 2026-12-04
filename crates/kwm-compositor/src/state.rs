@@ -121,6 +121,7 @@ pub struct State {
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
     /// A TTY switch asked for by the key being handled.
     pub pending_vt: Option<i32>,
+    pub gesture: crate::gestures::Gesture,
 
     pub ipc_path: PathBuf,
 }
@@ -253,6 +254,7 @@ impl State {
             needs_relayout: false,
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             pending_vt: None,
+            gesture: crate::gestures::Gesture::None,
             ipc_path,
         };
         state.binds = state.resolve_binds();

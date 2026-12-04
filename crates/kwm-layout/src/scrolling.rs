@@ -39,6 +39,8 @@ pub struct Scrolling {
     /// While a column is resized with the mouse: the column and where its left edge sits on
     /// screen. The view keeps it there until the resize ends, as in niri.
     pin: Option<(usize, f64)>,
+    /// While a touchpad gesture scrolls the view: where it has taken it.
+    gesture: Option<f64>,
     settings: Settings,
     /// Usable width from the last `arrange`, used to turn fixed widths into proportions.
     last_usable_width: f64,
@@ -51,6 +53,7 @@ impl Scrolling {
             active: 0,
             view_offset: 0.0,
             pin: None,
+            gesture: None,
             settings,
             last_usable_width: 0.0,
         }
@@ -103,6 +106,11 @@ impl Scrolling {
             return;
         }
         let xs = self.column_xs(usable);
+        if let Some(v) = self.gesture {
+            let (lo, hi) = Self::scroll_range(&xs, usable);
+            self.view_offset = v.clamp(lo, hi);
+            return;
+        }
         if let Some((i, kept)) = self.pin
             && let Some(&(cx, cw)) = xs.get(i)
         {
@@ -121,6 +129,37 @@ impl Scrolling {
         } else if cx + cw > self.view_offset + usable {
             self.view_offset = cx + cw - usable;
         }
+    }
+
+    /// How far a gesture may scroll the view: a little past either end.
+    fn scroll_range(xs: &[(f64, f64)], usable: f64) -> (f64, f64) {
+        let total = xs.last().map_or(0.0, |(x, w)| x + w);
+        let slack = usable * 0.25;
+        (-slack, (total - usable).max(0.0) + slack)
+    }
+
+    /// Ends a gesture: the view settles with the column nearest to where it was heading
+    /// (`velocity` in pixels per second carries it on) at the left edge, and that column
+    /// gets the focus.
+    fn end_scroll(&mut self, velocity: f64) -> bool {
+        let Some(v) = self.gesture.take() else {
+            return false;
+        };
+        let usable = self.last_usable_width;
+        let xs = self.column_xs(usable);
+        let total = xs.last().map_or(0.0, |(x, w)| x + w);
+        let max = (total - usable).max(0.0);
+        let heading = (v + velocity * 0.15).clamp(0.0, max);
+        let Some(i) = (0..xs.len()).min_by(|a, b| {
+            (xs[*a].0.min(max) - heading)
+                .abs()
+                .total_cmp(&(xs[*b].0.min(max) - heading).abs())
+        }) else {
+            return true;
+        };
+        self.active = i;
+        self.view_offset = xs[i].0.min(max);
+        true
     }
 
     fn current_proportion(&self, col: &Column) -> f64 {
@@ -227,6 +266,18 @@ impl Layout for Scrolling {
             return false;
         }
         let n = self.columns.len();
+        match cmd {
+            Command::ScrollView(dx) => {
+                self.pin = None;
+                let usable = self.last_usable_width;
+                let (lo, hi) = Self::scroll_range(&self.column_xs(usable), usable);
+                let v = self.gesture.unwrap_or(self.view_offset) + dx;
+                self.gesture = Some(v.clamp(lo, hi));
+                return true;
+            }
+            Command::EndScrollView(velocity) => return self.end_scroll(velocity),
+            _ => self.gesture = None,
+        }
         if let Command::Resize { dx, .. } = cmd {
             let usable = self.last_usable_width;
             if dx == 0.0 || usable <= 0.0 {
@@ -408,6 +459,34 @@ mod tests {
 
     fn rect_of(p: &[Placement], id: u64) -> Rect {
         p.iter().find(|p| p.id == WindowId(id)).unwrap().rect
+    }
+
+    #[test]
+    fn a_gesture_scrolls_the_view_and_settles_on_a_column() {
+        let mut l = layout();
+        for i in 1..=4 {
+            l.add_window(WindowId(i));
+        }
+        l.apply(Command::FocusFirst);
+        let x1 = rect_of(&l.arrange(AREA), 1).x;
+        assert_eq!(l.view_offset(), 0.0);
+        l.apply(Command::ScrollView(300.0));
+        assert_eq!(rect_of(&l.arrange(AREA), 1).x, x1 - 300.0);
+        assert_eq!(l.focused(), Some(WindowId(1)));
+        // It goes only a little past the ends.
+        l.apply(Command::ScrollView(-5000.0));
+        assert_eq!(rect_of(&l.arrange(AREA), 1).x, 8.0 + 476.0);
+        l.apply(Command::ScrollView(5000.0));
+        assert!(l.apply(Command::EndScrollView(0.0)));
+        assert_eq!(l.focused(), Some(WindowId(3)));
+        assert_eq!(rect_of(&l.arrange(AREA), 3).x, 8.0);
+        assert!(!l.apply(Command::EndScrollView(0.0)));
+        // Speed carries it on past the nearest column.
+        l.apply(Command::FocusFirst);
+        l.arrange(AREA);
+        l.apply(Command::ScrollView(100.0));
+        l.apply(Command::EndScrollView(8000.0));
+        assert_eq!(l.focused(), Some(WindowId(2)));
     }
 
     #[test]

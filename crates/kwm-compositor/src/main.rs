@@ -1,6 +1,7 @@
 mod anim;
 mod backend;
 mod cursor;
+mod gestures;
 mod handlers;
 mod input;
 mod ipc;

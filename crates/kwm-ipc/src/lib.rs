@@ -36,6 +36,15 @@ pub enum Request {
         code: u32,
         pressed: bool,
     },
+    /// Feeds a touchpad swipe as if made with `fingers` fingers: begins it, moves it by `dx`,
+    /// `dy` at `time_us`, or ends it. Meant for tests and debugging.
+    Swipe {
+        phase: SwipePhase,
+        fingers: u32,
+        dx: f64,
+        dy: f64,
+        time_us: u64,
+    },
     /// Moves the pointer to a position in logical output coordinates, as if the mouse moved.
     PointerMotion {
         x: f64,
@@ -57,6 +66,14 @@ pub enum Reply {
     Outputs { outputs: Vec<OutputInfo> },
     Workspaces { workspaces: Vec<WorkspaceInfo> },
     Error { message: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SwipePhase {
+    Begin,
+    Update,
+    End,
+    Cancel,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

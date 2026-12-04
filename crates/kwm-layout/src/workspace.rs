@@ -546,6 +546,8 @@ impl Layout for Workspace {
             | Command::SwitchFocusFloating
             | Command::CenterFocused
             | Command::Resize { .. }
+            | Command::ScrollView(_)
+            | Command::EndScrollView(_)
             | Command::FocusWorkspace(_)
             | Command::MoveToWorkspace(_) => self.apply_now(cmd),
             _ => {

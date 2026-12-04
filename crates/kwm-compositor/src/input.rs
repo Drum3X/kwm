@@ -2,9 +2,9 @@ use kwm_config::{Action, ModKey};
 use kwm_layout::{Command, Rect, WindowId};
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
-        PointerMotionEvent,
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
+        GestureEndEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent, InputTime, KeyState,
+        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     input::{
         keyboard::{FilterResult, Keysym, ModifiersState, xkb},
@@ -43,6 +43,16 @@ impl State {
                 };
                 let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
                 self.pointer_motion(pos, event.time());
+            }
+            InputEvent::GestureSwipeBegin { event } => {
+                self.swipe_begin(GestureBeginEvent::fingers(&event));
+            }
+            InputEvent::GestureSwipeUpdate { event } => {
+                let d = GestureSwipeUpdateEvent::delta(&event);
+                self.swipe_update(d.x, d.y, event.time().micros());
+            }
+            InputEvent::GestureSwipeEnd { event } => {
+                self.swipe_end(GestureEndEvent::cancelled(&event));
             }
             InputEvent::PointerButton { event } => {
                 self.pointer_button(event.button_code(), event.state(), event.time());

@@ -436,6 +436,24 @@ Harici ekran olmadığı için çoklu ekran şimdilik iki sanal ekranlı otomati
 5. İstersen `transform = "180"` yaz; ekran ters dönmeli, satırı silince düzelmeli.
 6. Plasma'nın içinde de denenebilir: iç içe kwm'in ekranının adı `winit`. `[outputs."winit"]` altında `scale = 1.5` yazınca kwm penceresinin içi büyümeli.
 
+### 3.4: Touchpad jestleri
+
+(3.3, yani NVIDIA'ya bağlı HDMI çıkışı ve uykudan dönüş, harici ekran bulununca yapılacak. Jestler bu yüzden öne alındı.)
+
+- **Üç parmakla yana kaydırma:** kaydırmalı (scrolling) düzende görünüm parmakları takip eder. Bırakınca en yakın sütuna oturur ve o sütun odaklanır. Hızlı kaydırırsan bir sonraki sütunlara kadar gider. Diğer düzenlerde üç parmak bir şey yapmaz.
+- **Dört parmakla yana kaydırma:** çalışma alanı değiştirir (Plasma'daki gibi). Sola kaydırmak sonrakine, sağa kaydırmak öncekine geçer. Kayarken iki çalışma alanı yan yana görünür. Yarıdan fazla kaydırırsan ya da hızlı kaydırıp bırakırsan geçiş tamamlanır; yoksa geri döner.
+- **İki parmak:** eskisi gibi programlara gider (sayfa kaydırma).
+
+Kontrol listesi:
+
+1. TTY'de `timeout 300 scripts/run` ile kwm'i başlat ve Super+Enter ile 3-4 Konsole aç; kaydırmalı düzende yan yana dizilmeliler.
+2. Üç parmakla yavaşça sola kaydır. Pencereler parmağını takip etmeli; bırakınca bir sütun kenara oturmalı ve o pencere odaklanmalı.
+3. Üç parmakla hızlıca kaydırıp bırak; birden fazla sütun ilerleyebilmeli.
+4. Dört parmakla sola kaydır. Çalışma alanı 2 sağdan gelmeli; yarıdan fazla kaydırıp bırakınca 2'ye geçmeli.
+5. Dört parmakla biraz sağa kaydırıp bırak. Yarıdan az olduğu için çalışma alanı 2'de kalmalı.
+6. Dört parmakla sağa yeterince kaydır; çalışma alanı 1'e dönmeli.
+7. Konsole'da iki parmakla kaydırma eskisi gibi yazıları kaydırmalı.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

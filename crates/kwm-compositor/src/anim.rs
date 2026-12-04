@@ -13,7 +13,7 @@ use crate::{snapshot::Snapshot, state::State};
 
 /// Opening, closing and workspace switches run their progress from 0 to this; spring
 /// thresholds are in these units.
-const FULL: f64 = 100.0;
+pub(crate) const FULL: f64 = 100.0;
 
 const INSTANT: Motion = Motion::Easing {
     duration: Duration::ZERO,
@@ -29,11 +29,13 @@ pub struct WindowAnim {
 }
 
 pub struct WorkspaceSwitch {
-    from: usize,
-    progress: Animated,
+    pub(crate) from: usize,
+    pub(crate) progress: Animated,
     /// 1 towards higher workspace numbers, -1 back.
-    dir: f64,
-    style: Style,
+    pub(crate) dir: f64,
+    pub(crate) style: Style,
+    /// A touchpad gesture holds it where the fingers are.
+    pub(crate) held: bool,
 }
 
 /// A window that has closed, still drawn from its last picture while it animates away.
@@ -74,7 +76,7 @@ impl State {
     }
 
     /// How an animation of this kind moves now, or None when it should not animate.
-    fn motion(&self, anim: &Anim) -> Option<Motion> {
+    pub(crate) fn motion(&self, anim: &Anim) -> Option<Motion> {
         (self.config.animations.enabled && !anim.off).then_some(anim.motion)
     }
 
@@ -82,7 +84,7 @@ impl State {
     pub fn animate_to(&mut self, id: WindowId, target: [f64; 4], shown: bool) {
         let now = self.anim_now();
         let a = &self.config.animations;
-        let dragging = self.drag.is_some();
+        let dragging = self.drag.is_some() || self.gesture.is_view();
         let movement = self.motion(&a.window_movement).filter(|_| !dragging);
         let resize = self.motion(&a.window_resize).filter(|_| !dragging);
         let anim = self.anims.entry(id).or_insert_with(|| WindowAnim {
@@ -167,6 +169,7 @@ impl State {
             progress,
             dir: if to > from { 1.0 } else { -1.0 },
             style: anim.style,
+            held: false,
         });
     }
 
@@ -213,7 +216,7 @@ impl State {
         if self
             .workspace_switch
             .as_ref()
-            .is_some_and(|s| s.progress.is_done(now))
+            .is_some_and(|s| !s.held && s.progress.is_done(now))
         {
             self.workspace_switch = None;
         }
