@@ -5,10 +5,19 @@
 # kwm window ends everything. Arguments go to kwm.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
+
+# Inside a dev shell (nix develop) the search paths are the dev shell's, and plasmashell
+# would not find Plasma's services. Start again with a clean login environment.
+if [[ -n "${IN_NIX_SHELL:-}" && "${1:-}" != "--inner" ]]; then
+  exec env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" \
+    XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+    DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" TERM="${TERM:-dumb}" \
+    bash -lc 'exec "$0" "$@"' "$repo/scripts/plasma-nested" "$@"
+fi
 "$repo/scripts/run" --help >/dev/null   # build first
 
 if [[ "${1:-}" != "--inner" ]]; then
-  base=$(mktemp -d "${TMPDIR:-/tmp}/kwm-plasma.XXXX")
+  base=$(mktemp -d /tmp/kwm-plasma.XXXX)
   mkdir -p "$base"/{config,data,cache,state}
   for f in plasma-org.kde.plasma.desktop-appletsrc plasmashellrc kdeglobals kwinrc \
     kcminputrc plasmarc; do
