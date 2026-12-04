@@ -1,10 +1,17 @@
 {
   description = "kwm: a tiling Wayland compositor that replaces KWin in KDE Plasma";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    crane.url = "github:ipetkov/crane";
+  };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      crane,
+    }:
     let
       systems = [
         "x86_64-linux"
@@ -27,43 +34,64 @@
           pipewire
           dbus
         ];
+
+      kwmFor =
+        pkgs:
+        let
+          craneLib = crane.mkLib pkgs;
+          libPath = pkgs.lib.makeLibraryPath (runtimeLibs pkgs);
+          common = {
+            pname = "kwm";
+            version = "0.0.1";
+            # Only what the Rust build reads, so edits to docs or scripts do not rebuild.
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./Cargo.toml
+                ./Cargo.lock
+                ./crates
+              ];
+            };
+            strictDeps = true;
+            nativeBuildInputs = with pkgs; [
+              pkg-config
+              rustPlatform.bindgenHook
+            ];
+            buildInputs = runtimeLibs pkgs;
+          };
+          # Dependencies are built once and reused until Cargo.lock changes.
+          cargoArtifacts = craneLib.buildDepsOnly common;
+        in
+        craneLib.buildPackage (
+          common
+          // {
+            inherit cargoArtifacts;
+            # Tests run in CI and with `cargo test`; the package only builds.
+            doCheck = false;
+            cargoExtraArgs = "--locked --bin kwm";
+            postFixup = ''
+              patchelf --add-rpath ${libPath} $out/bin/kwm
+            '';
+            meta = {
+              description = "Tiling Wayland compositor for KDE Plasma";
+              license = pkgs.lib.licenses.gpl3Plus;
+              mainProgram = "kwm";
+            };
+          }
+        );
     in
     {
       packages = forAll (pkgs: {
-        default = pkgs.rustPlatform.buildRustPackage {
-          pname = "kwm";
-          version = "0.0.1";
-          src = pkgs.lib.cleanSource ./.;
-          cargoLock = {
-            lockFile = ./Cargo.lock;
-            allowBuiltinFetchGit = true;
-          };
+        default = kwmFor pkgs;
+      });
+
+      devShells = forAll (pkgs: {
+        default = pkgs.mkShell {
           nativeBuildInputs = with pkgs; [
             pkg-config
             rustPlatform.bindgenHook
           ];
           buildInputs = runtimeLibs pkgs;
-          # libwayland-client, libEGL and friends are loaded with dlopen.
-          preCheck = ''
-            export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)}
-          '';
-          postInstall = ''
-            rm $out/bin/kwm-test-client
-          '';
-          postFixup = ''
-            patchelf --add-rpath ${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)} $out/bin/kwm
-          '';
-          meta = {
-            description = "Tiling Wayland compositor for KDE Plasma";
-            license = pkgs.lib.licenses.gpl3Plus;
-            mainProgram = "kwm";
-          };
-        };
-      });
-
-      devShells = forAll (pkgs: {
-        default = pkgs.mkShell {
-          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
           packages = with pkgs; [
             cargo
             rustc

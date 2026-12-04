@@ -21,3 +21,8 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
+
+# Debug builds keep kwm's own crates quick to rebuild but optimize the dependencies, so
+# scripts/run starts in seconds and still renders smoothly.
+[profile.dev.package."*"]
+opt-level = 3

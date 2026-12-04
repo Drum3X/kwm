@@ -8,8 +8,10 @@ Bu belge, her aşamanın sonunda kwm'i elle denemek için. Kod yazmak gerekmiyor
 
 ```sh
 cd ~/Projects/kwm
-nix run .
+scripts/run
 ```
+
+`scripts/run` önceki derlemeyi yeniden kullanır: kod değişmediyse kwm hemen açılır, değiştiyse birkaç saniyede derlenir. Yalnızca ilk çalıştırma birkaç dakika sürer. `nix run .` da çalışır ama her kod değişikliğinden sonra paketi baştan kurduğu için daha yavaştır (bağımlılıklar önbellekte kaldığından yine de yarım dakikanın altında).
 
 Plasma'nın içinde "kwm" adlı yeni bir pencere açılır. İçi boş ve koyu gridir. Pencereler bu pencerenin içinde açılır.
 
@@ -40,7 +42,7 @@ Alt+Shift ile başlayan kısayollar, Alt+Shift dil değiştirme ayarı açıkken
 Dışarıdaki dilin değişmesini istemiyorsan kwm'i şu ayar dosyasıyla başlat:
 
 ```sh
-nix run . -- --config docs/ic-ice.toml
+scripts/run --config docs/ic-ice.toml
 ```
 
 Bu dosya Shift'li kısayolları Ctrl'li yapar: Alt+Ctrl+H / L sütunu sola / sağa, Alt+Ctrl+J / K pencereyi aşağı / yukarı taşır, Alt+Ctrl+Q kwm'i kapatır (Alt+Ctrl+E bilgisayarında çeviri kısayolu olduğu için Q seçildi). Diğer kısayollar aynı kalır.
@@ -88,14 +90,14 @@ default_width = 0.66667
 kwm'in içinde açılan her programda `KWM_SOCKET` değişkeni tanımlıdır. Bu yüzden kwm içindeki bir Konsole'da şunlar çalışır:
 
 ```sh
-nix run ~/Projects/kwm -- msg windows        # pencere listesi
-nix run ~/Projects/kwm -- msg action focus-left
-nix run ~/Projects/kwm -- msg screenshot ~/kwm.png
+~/Projects/kwm/scripts/run msg windows        # pencere listesi
+~/Projects/kwm/scripts/run msg action focus-left
+~/Projects/kwm/scripts/run msg screenshot ~/kwm.png
 ```
 
 ## Aşama 2 (devam ediyor)
 
-Aşama 2 parça parça geliyor. Her parça eklenince burası güncellenir. Başlatma aynı: `nix run .` ya da `nix run . -- --config docs/ic-ice.toml`.
+Aşama 2 parça parça geliyor. Her parça eklenince burası güncellenir. Başlatma aynı: `scripts/run` ya da `scripts/run --config docs/ic-ice.toml`.
 
 ### 2.1: Layout değiştirme, master ve monocle
 
@@ -195,7 +197,7 @@ Kontrol listesi:
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:
 
 ```sh
-RUST_LOG=kwm=debug nix run . -- --config docs/ic-ice.toml 2>&1 | tee /tmp/kwm.log
+RUST_LOG=kwm=debug scripts/run --config docs/ic-ice.toml 2>&1 | tee /tmp/kwm.log
 ```
 
 Sorunu yaşadıktan sonra kwm'i kapatıp Claude'a `/tmp/kwm.log` dosyasına bakmasını söylemen yeterli.

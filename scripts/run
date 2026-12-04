@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Builds kwm incrementally in the dev shell and starts it; arguments go to kwm.
+# Usage: scripts/run [kwm arguments...], e.g. scripts/run --config docs/ic-ice.toml
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+exec nix develop "$repo" --quiet -c sh -c \
+  'cargo build --quiet --manifest-path "$0/Cargo.toml" --bin kwm && exec "$0/target/debug/kwm" "$@"' \
+  "$repo" "$@"
