@@ -648,3 +648,42 @@ fn undo_and_redo_from_the_keyboard() {
     kwm.expect_geometry("red", (644, 8, 628, 704));
     kwm.expect_geometry("green", (8, 8, 628, 704));
 }
+
+#[test]
+fn windows_glide_to_their_places() {
+    let kwm = Kwm::start("anim", "");
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.spawn_client("green", "00ff00");
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+    kwm.wait_for_pixels(&[((320, 360), RED), ((960, 360), GREEN)]);
+
+    // Slowed down a thousand times, every animation is caught at its start.
+    std::fs::write(
+        kwm.dir.join("cfg/kwm/config.toml"),
+        "[animations]\nslowdown = 1000\n",
+    )
+    .unwrap();
+    kwm.action("reload-config");
+    kwm.action("move-left");
+    kwm.expect_geometry("green", (8, 8, 628, 704));
+    let shot = kwm.screenshot();
+    assert!(
+        close(shot.rgb(320, 360), RED),
+        "red is still on the left while it moves"
+    );
+    assert!(close(shot.rgb(960, 360), GREEN));
+
+    kwm.action("focus-workspace 2");
+    let shot = kwm.screenshot();
+    assert!(
+        close(shot.rgb(320, 360), RED),
+        "workspace 1 still fills the view"
+    );
+
+    kwm.spawn_client("blue", "0000ff");
+    kwm.expect_geometry("blue", (8, 8, 628, 704));
+    std::thread::sleep(Duration::from_millis(200));
+    let shot = kwm.screenshot();
+    assert!(!close(shot.rgb(320, 360), BLUE), "a new window fades in");
+}

@@ -737,6 +737,7 @@ dependencies = [
 name = "kwm-config"
 version = "0.0.1"
 dependencies = [
+ "kwm-anim",
  "kwm-layout",
  "regex",
  "serde",

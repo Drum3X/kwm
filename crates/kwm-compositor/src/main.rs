@@ -1,3 +1,4 @@
+mod anim;
 mod backend;
 mod handlers;
 mod input;

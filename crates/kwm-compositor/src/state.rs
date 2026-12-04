@@ -99,6 +99,10 @@ pub struct State {
     /// Floating windows waiting for their first buffer to learn the size they picked.
     pub awaiting_size: HashSet<WindowId>,
     pub drag: Option<crate::input::Drag>,
+    pub anims: HashMap<WindowId, crate::anim::WindowAnim>,
+    pub workspace_slide: Option<crate::anim::WorkspaceSlide>,
+    /// When the animation clock last restarted, and its reading then.
+    pub anim_epoch: (Instant, std::time::Duration),
     pub windows: HashMap<WindowId, Window>,
     pub placements: Vec<Placement>,
     next_window_id: u64,
@@ -218,6 +222,9 @@ impl State {
             unplaced: HashSet::new(),
             awaiting_size: HashSet::new(),
             drag: None,
+            anims: HashMap::new(),
+            workspace_slide: None,
+            anim_epoch: (Instant::now(), std::time::Duration::ZERO),
             windows: HashMap::new(),
             placements: Vec::new(),
             next_window_id: 1,
@@ -280,6 +287,7 @@ impl State {
         };
         match Config::load(&path) {
             Ok(config) => {
+                self.restart_anim_clock();
                 self.workspaces.set_settings(config.layout.clone());
                 self.workspaces
                     .set_defaults(config.default_layout, config.workspaces.layouts.clone());
@@ -364,6 +372,7 @@ impl State {
         }
         self.unplaced.remove(&id);
         self.awaiting_size.remove(&id);
+        self.anims.remove(&id);
         self.workspaces.remove_window(id);
         self.last_rects.remove(&id);
         self.needs_relayout = true;
@@ -398,6 +407,7 @@ impl State {
         };
         self.placements = self.workspaces.arrange(area);
         let focused = self.workspaces.focused();
+        let mut targets = Vec::new();
         for p in &self.placements {
             let Some(window) = self.windows.get(&p.id) else {
                 continue;
@@ -433,11 +443,22 @@ impl State {
                     toplevel.send_pending_configure();
                 }
             }
+            let shown = size.map(|s| (s.w, s.h)).or_else(|| {
+                let g = window.geometry().size;
+                (g.w > 0 && g.h > 0).then_some((g.w, g.h))
+            });
+            if let Some((w, h)) = shown {
+                targets.push((p.id, [x0 as f64, y0 as f64, w as f64, h as f64], p.visible));
+            }
             if p.visible {
                 self.space.map_element(window.clone(), (x0, y0), false);
             } else {
                 self.space.unmap_elem(window);
             }
+        }
+
+        for (id, target, visible) in targets {
+            self.animate_to(id, target, visible);
         }
 
         if let Some(drag) = self.drag
@@ -514,8 +535,13 @@ impl State {
             Action::Quit => self.loop_signal.stop(),
             Action::ReloadConfig => self.reload_config(),
             Action::Layout(cmd) => {
+                let before = self.workspaces.active();
                 if self.workspaces.apply(cmd) {
                     self.needs_relayout = true;
+                    let after = self.workspaces.active();
+                    if after != before {
+                        self.start_workspace_slide(before, after);
+                    }
                 }
             }
         }

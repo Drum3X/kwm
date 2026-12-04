@@ -79,7 +79,11 @@ impl CompositorHandler for State {
                 self.relayout();
                 toplevel.send_configure();
             } else {
+                let size = window.geometry().size;
                 self.floating_size_known(id);
+                if size.w > 0 && size.h > 0 {
+                    self.start_open_animation(id);
+                }
             }
         }
 

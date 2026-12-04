@@ -34,6 +34,15 @@ count = 4
 # layout.default.
 layouts = []
 
+[animations]
+# Windows glide to their places with a spring, as in niri. damping_ratio 1 arrives without
+# overshooting; below 1 it bounces. A higher stiffness is faster.
+enabled = true
+stiffness = 800
+damping_ratio = 1.0
+# Makes every animation this many times slower, to look at it closely.
+slowdown = 1.0
+
 # Window rules, checked when a window opens. app_id and title are regular expressions;
 # a window must match every one given. Later rules override earlier ones.
 #

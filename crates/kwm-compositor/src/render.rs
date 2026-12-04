@@ -10,65 +10,89 @@ use smithay::{
             element::{
                 Kind,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                utils::RescaleRenderElement,
             },
         },
     },
-    desktop::{PopupManager, Space, Window},
+    desktop::PopupManager,
     output::Output,
-    utils::{Rectangle, Scale, Size},
+    utils::{Logical, Point, Rectangle, Scale, Size},
 };
 
 use crate::{
+    anim::RenderItem,
     backend::{Backend, winit::CLEAR_COLOR},
     state::State,
 };
 
-/// Everything visible on `output`, front to back. Popups come first so that a menu reaching
-/// past its own window is drawn over the neighbouring windows instead of under them.
+pub type WindowElement<R> = RescaleRenderElement<WaylandSurfaceRenderElement<R>>;
+
+/// Draws `items` (bottom to top) on an output whose top-left corner is `output_loc`, returning
+/// render elements front to back. Each window is scaled from the size of its buffer to the
+/// rectangle its animation is at. Popups come first so that a menu reaching past its own
+/// window is drawn over the neighbouring windows instead of under them.
 pub fn output_elements<R>(
     renderer: &mut R,
-    space: &Space<Window>,
-    output: &Output,
-) -> Vec<WaylandSurfaceRenderElement<R>>
+    items: &[RenderItem],
+    output_loc: Point<i32, Logical>,
+    output_scale: f64,
+) -> Vec<WindowElement<R>>
 where
     R: Renderer + ImportAll,
     R::TextureId: Clone + Texture + 'static,
 {
-    let output_loc = space
-        .output_geometry(output)
-        .map(|g| g.loc)
-        .unwrap_or_default();
-    let scale = Scale::from(output.current_scale().fractional_scale());
+    let scale = Scale::from(output_scale);
     let mut popups = Vec::new();
     let mut windows = Vec::new();
-    let stack: Vec<&Window> = space.elements().collect();
-    for window in stack.into_iter().rev() {
-        let (Some(loc), Some(toplevel)) = (space.element_location(window), window.toplevel())
-        else {
+    for item in items.iter().rev() {
+        let Some(toplevel) = item.window.toplevel() else {
             continue;
         };
-        let geo = window.geometry();
-        let location = (loc - geo.loc - output_loc).to_physical_precise_round(scale);
+        let geo = item.window.geometry();
+        let [x, y, w, h] = item.rect;
+        let at: Point<f64, Logical> = (x - output_loc.x as f64, y - output_loc.y as f64).into();
+        let origin = at.to_physical_precise_round(scale);
+        let resize = Scale {
+            x: if geo.size.w > 0 {
+                w / geo.size.w as f64
+            } else {
+                1.0
+            },
+            y: if geo.size.h > 0 {
+                h / geo.size.h as f64
+            } else {
+                1.0
+            },
+        };
+        let location = origin - geo.loc.to_physical_precise_round(scale);
         let surface = toplevel.wl_surface();
         for (popup, offset) in PopupManager::popups_for_surface(surface) {
             let offset = (geo.loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
-            popups.extend(render_elements_from_surface_tree(
-                renderer,
-                popup.wl_surface(),
-                location + offset,
-                scale,
-                1.0,
-                Kind::Unspecified,
-            ));
+            popups.extend(
+                render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+                    renderer,
+                    popup.wl_surface(),
+                    location + offset,
+                    scale,
+                    item.alpha,
+                    Kind::Unspecified,
+                )
+                .into_iter()
+                .map(|e| RescaleRenderElement::from_element(e, origin, resize)),
+            );
         }
-        windows.extend(render_elements_from_surface_tree(
-            renderer,
-            surface,
-            location,
-            scale,
-            1.0,
-            Kind::Unspecified,
-        ));
+        windows.extend(
+            render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+                renderer,
+                surface,
+                location,
+                scale,
+                item.alpha,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .map(|e| RescaleRenderElement::from_element(e, origin, resize)),
+        );
     }
     popups.extend(windows);
     popups
@@ -76,17 +100,21 @@ where
 
 impl State {
     pub fn screenshot(&mut self, path: &Path) -> anyhow::Result<()> {
+        let items = self.render_items();
         let (width, height, rgba) = match &mut self.backend {
             Backend::Headless(data) => capture::<
                 _,
                 smithay::reexports::pixman::Image<'static, 'static>,
-            >(&mut data.renderer, &data.output, &self.space)?,
+            >(
+                &mut data.renderer, &data.output, &self.space, &items
+            )?,
             Backend::Winit(data) => {
                 let output = data.output.clone();
                 capture::<_, smithay::backend::renderer::gles::GlesRenderbuffer>(
                     data.backend.renderer(),
                     &output,
                     &self.space,
+                    &items,
                 )?
             }
             Backend::None => bail!("no output yet"),
@@ -98,7 +126,8 @@ impl State {
 fn capture<R, T>(
     renderer: &mut R,
     output: &Output,
-    space: &Space<Window>,
+    space: &smithay::desktop::Space<smithay::desktop::Window>,
+    items: &[RenderItem],
 ) -> anyhow::Result<(u32, u32, Vec<u8>)>
 where
     R: Renderer + ImportAll + Offscreen<T> + Bind<T> + ExportMem,
@@ -112,7 +141,16 @@ where
     let mut buffer = renderer
         .create_buffer(Fourcc::Abgr8888, size)
         .context("creating the offscreen buffer")?;
-    let elements = output_elements(renderer, space, output);
+    let output_loc = space
+        .output_geometry(output)
+        .map(|g| g.loc)
+        .unwrap_or_default();
+    let elements = output_elements(
+        renderer,
+        items,
+        output_loc,
+        output.current_scale().fractional_scale(),
+    );
     let mut framebuffer = renderer.bind(&mut buffer).context("binding the buffer")?;
     let mut tracker = OutputDamageTracker::new(mode.size, 1.0, smithay::utils::Transform::Normal);
     tracker

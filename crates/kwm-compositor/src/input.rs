@@ -236,6 +236,12 @@ impl State {
                 self.drag = None;
                 let mut changed = drag.last != drag.start;
                 if drag.kind == DragKind::SwapTiled {
+                    if let (Some(loc), Some(anim)) =
+                        (drag.swap_location(), self.anims.get_mut(&drag.id))
+                    {
+                        let [_, _, w, h] = anim.rect.target();
+                        anim.rect.jump([loc.x as f64, loc.y as f64, w, h]);
+                    }
                     changed = self.drop_swapped(drag.id, pointer.current_location());
                 }
                 if let DragKind::ResizeTiled(..) = drag.kind {

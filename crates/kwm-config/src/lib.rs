@@ -21,7 +21,16 @@ pub struct Config {
     pub default_layout: kwm_layout::LayoutKind,
     pub workspaces: Workspaces,
     pub rules: Vec<Rule>,
+    pub animations: Animations,
     pub binds: Vec<Bind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Animations {
+    pub enabled: bool,
+    /// Animations take this many times longer; for looking at them closely.
+    pub slowdown: f64,
+    pub spring: kwm_anim::SpringParams,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +95,7 @@ struct RawConfig {
     layout: Option<RawLayout>,
     workspaces: Option<RawWorkspaces>,
     rules: Option<Vec<rule::RawRule>>,
+    animations: Option<RawAnimations>,
     binds: Option<BTreeMap<String, String>>,
 }
 
@@ -103,6 +113,15 @@ struct RawKeyboard {
     options: Option<String>,
     repeat_delay: Option<i32>,
     repeat_rate: Option<i32>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawAnimations {
+    enabled: Option<bool>,
+    slowdown: Option<f64>,
+    stiffness: Option<f64>,
+    damping_ratio: Option<f64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -245,6 +264,32 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         .collect::<Result<Vec<_>, _>>()?;
     let workspaces = Workspaces { count, layouts };
 
+    let ba = base.animations.unwrap_or_default();
+    let ua = user.animations.unwrap_or_default();
+    let spring_default = kwm_anim::SpringParams::default();
+    let animations = Animations {
+        enabled: ua.enabled.or(ba.enabled).unwrap_or(true),
+        slowdown: ua.slowdown.or(ba.slowdown).unwrap_or(1.0),
+        spring: kwm_anim::SpringParams {
+            stiffness: ua
+                .stiffness
+                .or(ba.stiffness)
+                .unwrap_or(spring_default.stiffness),
+            damping_ratio: ua
+                .damping_ratio
+                .or(ba.damping_ratio)
+                .unwrap_or(spring_default.damping_ratio),
+        },
+    };
+    if animations.slowdown <= 0.0
+        || animations.spring.stiffness <= 0.0
+        || animations.spring.damping_ratio <= 0.0
+    {
+        return Err(Error(
+            "animations: slowdown, stiffness and damping_ratio must be above 0".into(),
+        ));
+    }
+
     let rules = base
         .rules
         .unwrap_or_default()
@@ -285,6 +330,7 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         default_layout,
         workspaces,
         rules,
+        animations,
         binds,
     })
 }
@@ -454,5 +500,10 @@ mod tests {
         assert_eq!(c.workspaces.count, 6);
         assert_eq!(c.workspaces.layouts[1], kwm_layout::LayoutKind::Dwindle);
         assert_eq!(Config::default().workspaces.count, 4);
+        assert!(Config::default().animations.enabled);
+        assert!(Config::parse("[animations]\nslowdown = 0").is_err());
+        let c = Config::parse("[animations]\nenabled = false\nstiffness = 300").unwrap();
+        assert!(!c.animations.enabled);
+        assert_eq!(c.animations.spring.stiffness, 300.0);
     }
 }

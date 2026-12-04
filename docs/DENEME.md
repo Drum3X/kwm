@@ -276,6 +276,36 @@ Kontrol listesi:
 4. Birkaç değişiklik yap, aralarda Alt+H/L ile odağı gez. Alt+Z odak hareketlerini atlayıp yalnızca değişiklikleri geri almalı.
 5. Bir değişiklik yap, sonra bir pencereyi kapat ve Alt+Z'ye bas; kapanan pencere geri gelmemeli, diğerleri eski düzene dönmeli.
 
+### 2.6: Animasyonlar
+
+Pencereler artık yerlerine yay fiziğiyle (niri'deki gibi) süzülerek gidiyor:
+
+- Taşıma, boyut değiştirme, kaydırma ve layout geçişlerinde pencereler eski yerinden yenisine akar. Hareket sürerken yeni bir komut gelirse pencere durmadan yeni hedefe döner.
+- Çalışma alanı değiştirince ekran yana kayar: büyük numaraya giderken yenisi sağdan gelir.
+- Yeni açılan pencere soluktan belirip hafifçe büyüyerek yerine oturur.
+- Boyut değişirken program yeni boyuta yetişene kadar görüntüsü ölçeklenir.
+- Fareyle sürüklerken pencereler animasyonsuz, doğrudan farenin altında kalır.
+
+Ayarlar:
+
+```toml
+[animations]
+enabled = true       # false: her şey anında
+stiffness = 800      # büyüdükçe hızlanır
+damping_ratio = 1.0  # 1'in altında yaylanır, hedefi biraz geçip geri gelir
+slowdown = 1.0       # animasyonları bu kadar kat yavaşlatır; yakından bakmak için 10 dene
+```
+
+Henüz olmayanlar: pencere kapanırken animasyon yok, kapanan pencere hemen kaybolur. Touchpad jestleri iç içe denemede gelmediği için Aşama 3'e (gerçek donanım) kaldı.
+
+Kontrol listesi:
+
+1. Üç Konsole aç; her biri soluktan belirerek açılmalı.
+2. Alt+Ctrl+H/L ile pencere taşı, Alt+R ile genişlik değiştir, Alt+T / Alt+S ile layout değiştir; pencereler zıplamadan akmalı.
+3. Alt+1 / Alt+2 arasında geç; ekran yana kaymalı.
+4. Ayar dosyana `[animations]` altına `slowdown = 10` yaz, kwm'i yeniden başlat ve aynı şeyleri yavaş çekimde izle. Takılan ya da yanlış yerden başlayan bir hareket görürsen söyle.
+5. `enabled = false` ile her şeyin eskisi gibi anında olduğunu kontrol et.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

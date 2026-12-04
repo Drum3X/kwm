@@ -111,11 +111,23 @@ impl State {
         if self.needs_relayout {
             self.relayout();
         }
+        let items = self.render_items();
+        let output_loc = self
+            .space
+            .outputs()
+            .next()
+            .and_then(|o| self.space.output_geometry(o))
+            .map(|g| g.loc)
+            .unwrap_or_default();
         let Backend::Winit(data) = &mut self.backend else {
             return;
         };
-        let elements =
-            crate::render::output_elements(data.backend.renderer(), &self.space, &data.output);
+        let elements = crate::render::output_elements(
+            data.backend.renderer(),
+            &items,
+            output_loc,
+            data.output.current_scale().fractional_scale(),
+        );
         let rendered = {
             let (renderer, mut framebuffer) = match data.backend.bind() {
                 Ok(b) => b,
