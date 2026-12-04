@@ -14,3 +14,4 @@ kwm-layout.workspace = true
 serde = { version = "1", features = ["derive"] }
 shlex = "1"
 toml = "0.9"
+regex = "1"

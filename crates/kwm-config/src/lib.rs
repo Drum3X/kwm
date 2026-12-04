@@ -1,10 +1,12 @@
 //! Config file, schema and defaults.
 
 mod action;
+mod rule;
 
 use std::{collections::BTreeMap, fmt, path::Path};
 
 pub use action::Action;
+pub use rule::{Rule, WindowSettings, settings_for};
 use serde::Deserialize;
 
 const DEFAULT: &str = include_str!("default.toml");
@@ -18,6 +20,7 @@ pub struct Config {
     /// Layout a new workspace starts with.
     pub default_layout: kwm_layout::LayoutKind,
     pub workspaces: Workspaces,
+    pub rules: Vec<Rule>,
     pub binds: Vec<Bind>,
 }
 
@@ -82,6 +85,7 @@ struct RawConfig {
     input: Option<RawInput>,
     layout: Option<RawLayout>,
     workspaces: Option<RawWorkspaces>,
+    rules: Option<Vec<rule::RawRule>>,
     binds: Option<BTreeMap<String, String>>,
 }
 
@@ -241,6 +245,15 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         .collect::<Result<Vec<_>, _>>()?;
     let workspaces = Workspaces { count, layouts };
 
+    let rules = base
+        .rules
+        .unwrap_or_default()
+        .into_iter()
+        .chain(user.rules.unwrap_or_default())
+        .enumerate()
+        .map(|(i, r)| r.build(i + 1))
+        .collect::<Result<Vec<_>, _>>()?;
+
     let mut binds: BTreeMap<(Mods, String), Action> = BTreeMap::new();
     for (key, action) in base
         .binds
@@ -271,6 +284,7 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         layout,
         default_layout,
         workspaces,
+        rules,
         binds,
     })
 }
@@ -376,6 +390,39 @@ mod tests {
             ..Mods::default()
         };
         assert_eq!(bind(&c, sx, "x"), Some(&Action::Quit));
+    }
+
+    #[test]
+    fn rules_parse_and_merge() {
+        let c = Config::parse(
+            r#"
+            [[rules]]
+            app_id = "^org\\.kde\\."
+            floating = true
+            width = 400
+
+            [[rules]]
+            app_id = "kcalc"
+            title = "Calculator"
+            workspace = 3
+            floating = false
+            "#,
+        )
+        .unwrap();
+        assert_eq!(c.rules.len(), 2);
+        let s = settings_for(&c.rules, "org.kde.kcalc", "KCalc");
+        assert_eq!(s.floating, Some(true));
+        assert_eq!(s.width, Some(400));
+        let s = settings_for(&c.rules, "org.kde.kcalc", "Calculator");
+        assert_eq!((s.floating, s.workspace), (Some(false), Some(3)));
+        assert_eq!(
+            settings_for(&c.rules, "foot", "x"),
+            WindowSettings::default()
+        );
+        assert!(Config::parse("[[rules]]\nfloating = true").is_err());
+        assert!(Config::parse("[[rules]]\napp_id = \"(\"").is_err());
+        assert!(Config::parse("[[rules]]\napp_id = \"a\"\nworkspace = 0").is_err());
+        assert!(Config::parse("[[rules]]\napp_id = \"a\"\nopacity = 1").is_err());
     }
 
     #[test]

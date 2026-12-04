@@ -34,6 +34,16 @@ pub enum Request {
         code: u32,
         pressed: bool,
     },
+    /// Moves the pointer to a position in logical output coordinates, as if the mouse moved.
+    PointerMotion {
+        x: f64,
+        y: f64,
+    },
+    /// Presses or releases a mouse button (Linux code: BTN_LEFT is 272, BTN_RIGHT 273).
+    PointerButton {
+        button: u32,
+        pressed: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,6 +72,8 @@ pub struct WindowInfo {
     /// One-based workspace number.
     #[serde(default)]
     pub workspace: usize,
+    #[serde(default)]
+    pub floating: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

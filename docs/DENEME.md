@@ -192,6 +192,54 @@ Kontrol listesi:
 4. Alt+Page Down / Page Up ile çalışma alanları arasında gez.
 5. Boş bir çalışma alanındayken yazı yaz; hiçbir pencereye gitmemeli. Geri dönünce odak eski pencerede olmalı.
 
+### 2.4: Kayan pencereler ve pencere kuralları
+
+Artık pencereler döşenmek yerine "kayan" (floating) da olabiliyor. Kayan pencereler her çalışma alanında döşenmiş pencerelerin üstündeki ayrı bir katmanda durur ve serbestçe taşınabilir.
+
+- Diyaloglar (bir ana penceresi olanlar, örneğin "Farklı kaydet") ve boyutu sabit pencereler kendiliğinden kayan açılır.
+- Kayan bir pencere ilk açıldığında ekranın ortasına gelir.
+
+| Tuş | Ne yapar |
+|---|---|
+| Alt+G | Odaktaki pencereyi kayan yapar ya da yeniden döşer. Geri kayan yapınca son durduğu yere döner |
+| Alt+B | Odağı kayan pencereler ile döşenmiş pencereler arasında değiştirir |
+| Alt + sol tıkla sürükle | Kayan pencereyi taşır |
+| Alt + sağ tıkla sürükle | Kayan pencereyi en yakın köşesinden boyutlandırır |
+| Alt+H/J/K/L | Kayan pencerede: o yöndeki kayan pencereye geçer |
+| Alt+Ctrl+H/J/K/L | Kayan pencerede: pencereyi 40 piksel kaydırır |
+| Alt+- / Alt+= | Kayan pencerede: küçültür / büyütür |
+| Alt+C | Kayan pencerede: ortalar |
+
+Pencere kuralları ayar dosyasına `[[rules]]` olarak yazılır ve pencere açılırken uygulanır. `app_id` ve `title` düzenli ifadedir (regex); verilenlerin hepsi tutmalıdır. Birden fazla kural tutarsa sonraki öncekini ezer.
+
+```toml
+[[rules]]
+app_id = "^org\\.kde\\.kcalc$"
+floating = true
+width = 400
+height = 500
+
+[[rules]]
+app_id = "^org\\.kde\\.dolphin$"
+workspace = 2
+
+[[rules]]
+title = "Resim içinde resim"
+floating = true
+```
+
+Bir pencerenin `app_id`'sini öğrenmek için kwm içindeki bir terminalde `~/Projects/kwm/scripts/run msg windows` yaz. Kayan pencereler listede `(floating)` diye görünür.
+
+Kontrol listesi:
+
+1. İki Konsole aç. Birindeyken Alt+G'ye bas; pencere ortada, diğerinin üstünde durmalı.
+2. Alt'ı basılı tutup sol tıkla sürükle; pencere fareyle gitmeli. Sağ tıkla bir köşeden sürükle; o köşeden boyutlanmalı.
+3. Alt+B ile döşenmiş pencereye geç, tekrar Alt+B ile kayan pencereye dön.
+4. Kayan penceredeyken Alt+G'ye bas; döşenmiş düzene geri girmeli. Bir daha Alt+G'ye basınca az önce bıraktığın yere dönmeli.
+5. Kate ya da başka bir programda "Farklı kaydet" gibi bir diyalog aç; kendiliğinden kayan ve ortada açılmalı.
+6. Ayar dosyasına bir kural yaz (örneğin Konsole'u `workspace = 2` ile), kwm'i yeniden başlat, Konsole aç; 2. çalışma alanında açılmalı.
+7. Kayan bir pencereyi Alt+Ctrl+2 ile başka çalışma alanına gönder; orada da kayan kalmalı.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

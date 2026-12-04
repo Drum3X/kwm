@@ -36,6 +36,8 @@ impl FromStr for Action {
                 Ok(Action::Spawn(argv))
             }
             "close-window" => no_arg(Action::CloseWindow),
+            "toggle-floating" => layout(Command::ToggleFloating),
+            "switch-focus-floating" => layout(Command::SwitchFocusFloating),
             "quit" => no_arg(Action::Quit),
             "reload-config" => no_arg(Action::ReloadConfig),
             "focus-left" => layout(Command::Focus(Left)),
@@ -144,6 +146,8 @@ impl fmt::Display for Action {
                 Command::CycleLayout(_) => f.write_str("next-layout"),
                 Command::SetLayout(k) => write!(f, "set-layout {k}"),
                 Command::AdjustMasterCount(d) => write!(f, "master-count {d:+}"),
+                Command::ToggleFloating => f.write_str("toggle-floating"),
+                Command::SwitchFocusFloating => f.write_str("switch-focus-floating"),
                 Command::FocusWorkspace(t) => write!(f, "focus-workspace{}", target(t)),
                 Command::MoveToWorkspace(t) => write!(f, "move-to-workspace{}", target(t)),
             },
@@ -180,6 +184,8 @@ mod tests {
             "master-count +1",
             "master-count -1",
             "focus-workspace 3",
+            "toggle-floating",
+            "switch-focus-floating",
             "move-to-workspace 1",
             "focus-workspace-next",
             "move-to-workspace-previous",

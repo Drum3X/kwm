@@ -34,6 +34,16 @@ count = 4
 # layout.default.
 layouts = []
 
+# Window rules, checked when a window opens. app_id and title are regular expressions;
+# a window must match every one given. Later rules override earlier ones.
+#
+# [[rules]]
+# app_id = "^org\\.kde\\.kcalc$"
+# floating = true
+# width = 400
+# height = 500
+# workspace = 2
+
 [binds]
 "Mod+Return" = "spawn konsole"
 "Mod+Q" = "close-window"
@@ -105,3 +115,8 @@ layouts = []
 "Mod+Page_Up" = "focus-workspace-previous"
 "Mod+Shift+Page_Down" = "move-to-workspace-next"
 "Mod+Shift+Page_Up" = "move-to-workspace-previous"
+
+# Floating windows. Dialogs and windows with a fixed size float on their own. Mod+drag with the
+# left button moves a floating window, with the right button resizes it.
+"Mod+G" = "toggle-floating"
+"Mod+B" = "switch-focus-floating"

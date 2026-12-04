@@ -1,5 +1,7 @@
 //! A Wayland window filled with one colour, redrawn at whatever size the compositor asks for.
 //! Usage: kwm-test-client [--app-id ID] [--title TITLE] [--color RRGGBB] [--popup RRGGBB]
+//!   [--fixed WxH]
+//! `--fixed WxH` asks for exactly that size (equal minimum and maximum), like a fixed-size dialog.
 //! `--popup` opens a 200x100 popup of that colour just past the right edge of the window.
 
 use smithay_client_toolkit::{
@@ -37,6 +39,7 @@ struct App {
     xdg: XdgShell,
     popup_color: Option<u32>,
     popup: Option<Popup>,
+    fixed: Option<(u32, u32)>,
     exit: bool,
 }
 
@@ -45,6 +48,7 @@ fn main() {
     let mut title = "kwm test client".to_string();
     let mut color = 0xff_80_80_80u32;
     let mut popup_color = None;
+    let mut fixed: Option<(u32, u32)> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args.next().unwrap_or_default();
@@ -53,6 +57,10 @@ fn main() {
             "--title" => title = value,
             "--color" => color = parse_color(&value),
             "--popup" => popup_color = Some(parse_color(&value)),
+            "--fixed" => {
+                let (w, h) = value.split_once('x').expect("--fixed takes WxH");
+                fixed = Some((w.parse().expect("width"), h.parse().expect("height")));
+            }
             _ => panic!("unknown argument {arg}"),
         }
     }
@@ -71,6 +79,10 @@ fn main() {
     );
     window.set_title(title);
     window.set_app_id(app_id);
+    if let Some(size) = fixed {
+        window.set_min_size(Some(size));
+        window.set_max_size(Some(size));
+    }
     window.commit();
 
     let pool = SlotPool::new(64 * 64 * 4, &shm).expect("shm pool");
@@ -85,6 +97,7 @@ fn main() {
         xdg,
         popup_color,
         popup: None,
+        fixed,
         exit: false,
     };
     while !app.exit {
@@ -156,8 +169,10 @@ impl WindowHandler for App {
         configure: WindowConfigure,
         _: u32,
     ) {
-        let w = configure.new_size.0.map_or(300, |v| v.get());
-        let h = configure.new_size.1.map_or(200, |v| v.get());
+        let (w, h) = self.fixed.unwrap_or((
+            configure.new_size.0.map_or(300, |v| v.get()),
+            configure.new_size.1.map_or(200, |v| v.get()),
+        ));
         self.draw(w, h);
         let sized = configure.new_size.0.is_some() && configure.new_size.1.is_some();
         if sized && self.popup_color.is_some() && self.popup.is_none() {

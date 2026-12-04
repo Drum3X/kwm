@@ -130,7 +130,7 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
         Reply::Windows { windows } => {
             for w in windows {
                 println!(
-                    "{}{} ws{} {} {:?} {}x{}+{}+{}{}",
+                    "{}{} ws{} {} {:?} {}x{}+{}+{}{}{}",
                     if w.focused { "*" } else { " " },
                     w.id,
                     w.workspace,
@@ -140,6 +140,7 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
                     w.height,
                     w.x,
                     w.y,
+                    if w.floating { " (floating)" } else { "" },
                     if w.visible { "" } else { " (hidden)" },
                 );
             }

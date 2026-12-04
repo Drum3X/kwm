@@ -34,7 +34,10 @@ use smithay::{
         selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
         shell::{
             kde::decoration::KdeDecorationState,
-            xdg::{XdgShellState, XdgToplevelSurfaceData, decoration::XdgDecorationState},
+            xdg::{
+                SurfaceCachedState, ToplevelSurface, XdgShellState, XdgToplevelSurfaceData,
+                decoration::XdgDecorationState,
+            },
         },
         shm::ShmState,
         socket::ListeningSocketSource,
@@ -91,6 +94,11 @@ pub struct State {
     pub workspaces: Workspaces,
     /// Last place each window had on screen, kept for windows on hidden workspaces.
     pub last_rects: HashMap<WindowId, Rect>,
+    /// Windows not yet placed in a workspace; see [`State::place_window`].
+    pub unplaced: HashSet<WindowId>,
+    /// Floating windows waiting for their first buffer to learn the size they picked.
+    pub awaiting_size: HashSet<WindowId>,
+    pub drag: Option<crate::input::Drag>,
     pub windows: HashMap<WindowId, Window>,
     pub placements: Vec<Placement>,
     next_window_id: u64,
@@ -207,6 +215,9 @@ impl State {
             chord_layout: None,
             workspaces,
             last_rects: HashMap::new(),
+            unplaced: HashSet::new(),
+            awaiting_size: HashSet::new(),
+            drag: None,
             windows: HashMap::new(),
             placements: Vec::new(),
             next_window_id: 1,
@@ -217,12 +228,16 @@ impl State {
         Ok(state)
     }
 
-    fn resolve_binds(&self) -> Vec<ResolvedBind> {
-        let mod_key = match self.config.mod_key {
+    pub fn mod_key(&self) -> ModKey {
+        match self.config.mod_key {
             ModKey::Auto if self.backend_kind == BackendKind::Winit => ModKey::Alt,
             ModKey::Auto => ModKey::Super,
             m => m,
-        };
+        }
+    }
+
+    fn resolve_binds(&self) -> Vec<ResolvedBind> {
+        let mod_key = self.mod_key();
         self.config
             .binds
             .iter()
@@ -278,19 +293,77 @@ impl State {
         }
     }
 
+    /// Registers a new window. It is placed on its first commit, once the client has sent its
+    /// app id, title and size limits, so window rules can see them.
     pub fn add_window(&mut self, window: Window) {
         let id = WindowId(self.next_window_id);
         self.next_window_id += 1;
         window.user_data().insert_if_missing(|| id);
         self.windows.insert(id, window);
-        self.workspaces.add_window(id);
+        self.unplaced.insert(id);
+    }
+
+    pub fn place_window(&mut self, id: WindowId) {
+        if !self.unplaced.remove(&id) {
+            return;
+        }
+        let Some(toplevel) = self.windows.get(&id).and_then(|w| w.toplevel()).cloned() else {
+            return;
+        };
+        let (app_id, title) = toplevel_names(&toplevel);
+        let (min, max) = with_states(toplevel.wl_surface(), |states| {
+            let mut cached = states.cached_state.get::<SurfaceCachedState>();
+            let c = cached.current();
+            (c.min_size, c.max_size)
+        });
+        let fixed = min.w > 0 && min.h > 0 && min == max;
+        let dialog = toplevel.parent().is_some();
+        let rule = kwm_config::settings_for(
+            &self.config.rules,
+            app_id.as_deref().unwrap_or(""),
+            title.as_deref().unwrap_or(""),
+        );
+        let floating = rule.floating.unwrap_or(fixed || dialog).then(|| {
+            let (w, h) = if fixed {
+                (min.w as f64, min.h as f64)
+            } else {
+                (0.0, 0.0)
+            };
+            (
+                rule.width.map_or(w, f64::from),
+                rule.height.map_or(h, f64::from),
+            )
+        });
+        tracing::debug!(?app_id, ?title, ?rule, ?floating, "placing window");
+        self.workspaces
+            .add_window_to(rule.workspace.map(|n| n - 1), id, floating);
         self.needs_relayout = true;
+    }
+
+    /// A floating window that let the client pick its size gets placed once it has one.
+    pub fn floating_size_known(&mut self, id: WindowId) {
+        let Some(window) = self.windows.get(&id) else {
+            return;
+        };
+        let size = window.geometry().size;
+        if size.w > 0
+            && size.h > 0
+            && self.awaiting_size.contains(&id)
+            && self
+                .workspaces
+                .set_floating_size(id, size.w as f64, size.h as f64)
+        {
+            self.awaiting_size.remove(&id);
+            self.needs_relayout = true;
+        }
     }
 
     pub fn remove_window(&mut self, id: WindowId) {
         if let Some(window) = self.windows.remove(&id) {
             self.space.unmap_elem(&window);
         }
+        self.unplaced.remove(&id);
+        self.awaiting_size.remove(&id);
         self.workspaces.remove_window(id);
         self.last_rects.remove(&id);
         self.needs_relayout = true;
@@ -333,14 +406,27 @@ impl State {
             let (x0, y0) = (p.rect.x.round() as i32, p.rect.y.round() as i32);
             let x1 = p.rect.right().round() as i32;
             let y1 = p.rect.bottom().round() as i32;
-            let size = Size::from(((x1 - x0).max(1), (y1 - y0).max(1)));
+            let floating = self.workspaces.is_floating(p.id);
+            let client_sized = floating && p.rect.w <= 0.0;
+            if client_sized {
+                self.awaiting_size.insert(p.id);
+            }
+            let size = (!client_sized).then(|| Size::from(((x1 - x0).max(1), (y1 - y0).max(1))));
             if let Some(toplevel) = window.toplevel() {
                 toplevel.with_pending_state(|s| {
-                    s.size = Some(size);
-                    s.states.set(xdg_toplevel::State::TiledLeft);
-                    s.states.set(xdg_toplevel::State::TiledRight);
-                    s.states.set(xdg_toplevel::State::TiledTop);
-                    s.states.set(xdg_toplevel::State::TiledBottom);
+                    s.size = size;
+                    for edge in [
+                        xdg_toplevel::State::TiledLeft,
+                        xdg_toplevel::State::TiledRight,
+                        xdg_toplevel::State::TiledTop,
+                        xdg_toplevel::State::TiledBottom,
+                    ] {
+                        if floating {
+                            s.states.unset(edge);
+                        } else {
+                            s.states.set(edge);
+                        }
+                    }
                 });
                 window.set_activated(Some(p.id) == focused);
                 if toplevel.is_initial_configure_sent() {
@@ -470,20 +556,7 @@ impl State {
         visible: bool,
         workspace: usize,
     ) -> kwm_ipc::WindowInfo {
-        let (app_id, title) = window
-            .toplevel()
-            .map(|t| {
-                with_states(t.wl_surface(), |states| {
-                    let data = states
-                        .data_map
-                        .get::<XdgToplevelSurfaceData>()?
-                        .lock()
-                        .ok()?;
-                    Some((data.app_id.clone(), data.title.clone()))
-                })
-                .unwrap_or_default()
-            })
-            .unwrap_or_default();
+        let (app_id, title) = window.toplevel().map(toplevel_names).unwrap_or_default();
         let size = window.geometry().size;
         kwm_ipc::WindowInfo {
             id: id.0,
@@ -496,6 +569,7 @@ impl State {
             focused,
             visible,
             workspace: workspace + 1,
+            floating: self.workspaces.is_floating(id),
         }
     }
 
@@ -513,4 +587,16 @@ impl State {
             })
             .collect()
     }
+}
+
+pub fn toplevel_names(toplevel: &ToplevelSurface) -> (Option<String>, Option<String>) {
+    with_states(toplevel.wl_surface(), |states| {
+        let data = states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()?
+            .lock()
+            .ok()?;
+        Some((data.app_id.clone(), data.title.clone()))
+    })
+    .unwrap_or_default()
 }

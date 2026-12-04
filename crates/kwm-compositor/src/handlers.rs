@@ -71,11 +71,16 @@ impl CompositorHandler for State {
             }
         }
 
-        if let Some((_, window)) = self.window_for_surface(surface)
-            && let Some(toplevel) = window.toplevel()
-            && !toplevel.is_initial_configure_sent()
+        if let Some((id, window)) = self.window_for_surface(surface)
+            && let Some(toplevel) = window.toplevel().cloned()
         {
-            toplevel.send_configure();
+            if !toplevel.is_initial_configure_sent() {
+                self.place_window(id);
+                self.relayout();
+                toplevel.send_configure();
+            } else {
+                self.floating_size_known(id);
+            }
         }
 
         self.popups.commit(surface);

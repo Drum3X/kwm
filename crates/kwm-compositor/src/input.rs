@@ -1,5 +1,5 @@
-use kwm_config::Action;
-use kwm_layout::Layout;
+use kwm_config::{Action, ModKey};
+use kwm_layout::{Layout, Rect, WindowId};
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
@@ -9,7 +9,7 @@ use smithay::{
         keyboard::{FilterResult, Keysym, ModifiersState, xkb},
         pointer::{AxisFrame, ButtonEvent, MotionEvent},
     },
-    utils::SERIAL_COUNTER,
+    utils::{Logical, Point, SERIAL_COUNTER},
 };
 
 use crate::state::{ResolvedBind, State};
@@ -34,44 +34,10 @@ impl State {
                     return;
                 };
                 let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
-                let under = self.surface_under(pos);
-                let pointer = self.seat.get_pointer().expect("seat has a pointer");
-                pointer.motion(
-                    self,
-                    under,
-                    &MotionEvent {
-                        location: pos,
-                        serial: SERIAL_COUNTER.next_serial(),
-                        time: event.time(),
-                    },
-                );
-                pointer.frame(self);
+                self.pointer_motion(pos, event.time());
             }
             InputEvent::PointerButton { event } => {
-                let pointer = self.seat.get_pointer().expect("seat has a pointer");
-                let serial = SERIAL_COUNTER.next_serial();
-                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
-                    let clicked = self
-                        .space
-                        .element_under(pointer.current_location())
-                        .and_then(|(w, _)| State::window_id(w));
-                    if let Some(id) = clicked
-                        && self.workspaces.focused() != Some(id)
-                    {
-                        self.workspaces.focus_window(id);
-                        self.needs_relayout = true;
-                    }
-                }
-                pointer.button(
-                    self,
-                    &ButtonEvent {
-                        button: event.button_code(),
-                        state: event.state(),
-                        serial,
-                        time: event.time(),
-                    },
-                );
-                pointer.frame(self);
+                self.pointer_button(event.button_code(), event.state(), event.time());
             }
             InputEvent::PointerAxis { event } => {
                 let source = event.source();
@@ -200,6 +166,141 @@ fn held_mods(keymap: &xkb::Keymap, keys: impl IntoIterator<Item = xkb::Keycode>)
     }
     held
 }
+
+pub const BTN_LEFT: u32 = 0x110;
+pub const BTN_RIGHT: u32 = 0x111;
+
+/// A floating window being moved or resized with Mod and a mouse button.
+#[derive(Debug, Clone, Copy)]
+pub struct Drag {
+    id: WindowId,
+    button: u32,
+    /// For a resize, which edges follow the pointer: -1 left/top, 1 right/bottom.
+    resize: Option<(i8, i8)>,
+    start: Point<f64, Logical>,
+    rect: Rect,
+}
+
+impl State {
+    pub fn pointer_motion(&mut self, pos: Point<f64, Logical>, time: InputTime) {
+        let pointer = self.seat.get_pointer().expect("seat has a pointer");
+        let under = match self.drag {
+            Some(drag) => {
+                self.drag_to(drag, pos);
+                None
+            }
+            None => self.surface_under(pos),
+        };
+        pointer.motion(
+            self,
+            under,
+            &MotionEvent {
+                location: pos,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        let pointer = self.seat.get_pointer().expect("seat has a pointer");
+        let serial = SERIAL_COUNTER.next_serial();
+        if let Some(drag) = self.drag {
+            if state == ButtonState::Released && button == drag.button {
+                self.drag = None;
+            }
+            return;
+        }
+        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+            let at = pointer.current_location();
+            let clicked = self
+                .space
+                .element_under(at)
+                .and_then(|(w, _)| State::window_id(w));
+            if let Some(id) = clicked {
+                if self.workspaces.focused() != Some(id) {
+                    self.workspaces.focus_window(id);
+                    self.needs_relayout = true;
+                }
+                if self.mod_held() && self.start_drag(id, button, at) {
+                    return;
+                }
+            }
+        }
+        pointer.button(
+            self,
+            &ButtonEvent {
+                button,
+                state,
+                serial,
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    fn start_drag(&mut self, id: WindowId, button: u32, at: Point<f64, Logical>) -> bool {
+        if !self.workspaces.is_floating(id) {
+            return false;
+        }
+        let Some(rect) = self.placements.iter().find(|p| p.id == id).map(|p| p.rect) else {
+            return false;
+        };
+        let side = |p: f64, start: f64, len: f64| if p < start + len / 2.0 { -1 } else { 1 };
+        let resize = match button {
+            BTN_LEFT => None,
+            BTN_RIGHT => Some((side(at.x, rect.x, rect.w), side(at.y, rect.y, rect.h))),
+            _ => return false,
+        };
+        self.drag = Some(Drag {
+            id,
+            button,
+            resize,
+            start: at,
+            rect,
+        });
+        true
+    }
+
+    fn drag_to(&mut self, drag: Drag, pos: Point<f64, Logical>) {
+        let (dx, dy) = (pos.x - drag.start.x, pos.y - drag.start.y);
+        let r = drag.rect;
+        let new = match drag.resize {
+            None => Rect::new(r.x + dx, r.y + dy, r.w, r.h),
+            Some((ex, ey)) => {
+                let edge = |start: f64, len: f64, d: f64, e: i8| {
+                    let len2 = (len + d * e as f64).max(FLOAT_MIN);
+                    let start2 = if e < 0 { start + len - len2 } else { start };
+                    (start2, len2)
+                };
+                let (x, w) = edge(r.x, r.w, dx, ex);
+                let (y, h) = edge(r.y, r.h, dy, ey);
+                Rect::new(x, y, w, h)
+            }
+        };
+        if self.workspaces.set_floating_rect(drag.id, new) {
+            self.needs_relayout = true;
+        }
+    }
+
+    fn mod_held(&self) -> bool {
+        let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
+        let mods = keyboard.modifier_state();
+        let held = self
+            .us_keymap
+            .as_ref()
+            .map(|k| held_mods(k, keyboard.pressed_keys()))
+            .unwrap_or_default();
+        match self.mod_key() {
+            ModKey::Alt => mods.alt || held.alt,
+            ModKey::Ctrl => mods.ctrl || held.ctrl,
+            _ => mods.logo || held.logo,
+        }
+    }
+}
+
+const FLOAT_MIN: f64 = 50.0;
 
 impl State {
     /// A binding pressed as Alt+Shift+key also toggled the layout on the way; undo that.

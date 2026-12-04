@@ -1,5 +1,5 @@
 use smithay::{
-    backend::input::{InputTime, KeyState},
+    backend::input::{ButtonState, InputTime, KeyState},
     input::keyboard::Keycode,
 };
 use std::{
@@ -149,6 +149,25 @@ impl State {
                     KeyState::Released
                 };
                 self.handle_key(Keycode::new(code + 8), state, InputTime::now());
+                if self.needs_relayout {
+                    self.relayout();
+                }
+                Reply::Ok
+            }
+            Request::PointerMotion { x, y } => {
+                self.pointer_motion((x, y).into(), InputTime::now());
+                if self.needs_relayout {
+                    self.relayout();
+                }
+                Reply::Ok
+            }
+            Request::PointerButton { button, pressed } => {
+                let state = if pressed {
+                    ButtonState::Pressed
+                } else {
+                    ButtonState::Released
+                };
+                self.pointer_button(button, state, InputTime::now());
                 if self.needs_relayout {
                     self.relayout();
                 }

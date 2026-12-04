@@ -19,7 +19,7 @@ kwm is a Rust + Smithay Wayland compositor that replaces KWin in KDE Plasma. All
 
 ## Layout
 
-- `crates/kwm-layout`: layout engine (scrolling, strip, master, dwindle, monocle)
+- `crates/kwm-layout`: layout engine (scrolling, strip, master, dwindle, monocle; workspaces and the floating layer)
 - `crates/kwm-anim`: spring animations
 - `crates/kwm-config`: config file and hot reload
 - `crates/kwm-compositor`: the `kwm` binary (Smithay)

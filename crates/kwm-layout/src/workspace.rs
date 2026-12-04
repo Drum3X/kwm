@@ -4,11 +4,11 @@
 //! left behind keeps its own state (column widths, master ratio) and gets it back when the
 //! workspace returns to it.
 
-use std::{fmt, str::FromStr};
+use std::{collections::HashMap, fmt, str::FromStr};
 
 use crate::{
-    Command, Dwindle, Layout, Master, Monocle, Placement, Rect, Scrolling, Settings, Strip,
-    WindowId,
+    Command, Direction, Dwindle, Layout, Master, Monocle, Placement, Rect, Scrolling, Settings,
+    Strip, WindowId,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -75,7 +75,34 @@ pub struct Workspace {
     active: Box<dyn Layout>,
     saved: Vec<(LayoutKind, Box<dyn Layout>)>,
     settings: Settings,
+    /// Floating windows, bottom to top. They are drawn above the tiled ones.
+    floating: Vec<Floater>,
+    floating_focus: bool,
+    /// Where a window floated last time, so toggling brings it back there.
+    float_memory: HashMap<WindowId, Floater>,
+    last_area: Option<Rect>,
+    last_tiled: HashMap<WindowId, Rect>,
 }
+
+/// A floating window. Position and size are relative to the working area; a size of zero means
+/// the client picks it, and no position means centred on the next arrange.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Floater {
+    pub id: WindowId,
+    pub pos: Option<(f64, f64)>,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// A window taken out of a workspace, to be put into another one as it was.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Taken {
+    Tiled,
+    Floating(Floater),
+}
+
+const FLOAT_STEP: f64 = 40.0;
+const FLOAT_MIN: f64 = 50.0;
 
 impl Workspace {
     pub fn new(kind: LayoutKind, settings: Settings) -> Self {
@@ -84,6 +111,11 @@ impl Workspace {
             active: kind.build(settings.clone()),
             saved: Vec::new(),
             settings,
+            floating: Vec::new(),
+            floating_focus: false,
+            float_memory: HashMap::new(),
+            last_area: None,
+            last_tiled: HashMap::new(),
         }
     }
 
@@ -133,43 +165,275 @@ impl Workspace {
         let n = all.len() as isize;
         self.set_layout(all[(i + step).rem_euclid(n) as usize])
     }
+
+    pub fn is_floating(&self, id: WindowId) -> bool {
+        self.floating.iter().any(|f| f.id == id)
+    }
+
+    pub fn floating(&self) -> &[Floater] {
+        &self.floating
+    }
+
+    /// Adds a floating window on top and focuses it. A zero size lets the client choose.
+    pub fn add_floating(&mut self, id: WindowId, w: f64, h: f64) {
+        self.floating.push(Floater {
+            id,
+            pos: None,
+            w,
+            h,
+        });
+        self.floating_focus = true;
+    }
+
+    /// Sets the size of a floating window, keeping its centre where it was.
+    pub fn set_floating_size(&mut self, id: WindowId, w: f64, h: f64) -> bool {
+        let Some(f) = self.floating.iter_mut().find(|f| f.id == id) else {
+            return false;
+        };
+        if let Some((x, y)) = &mut f.pos
+            && f.w > 0.0
+        {
+            *x += (f.w - w) / 2.0;
+            *y += (f.h - h) / 2.0;
+        } else {
+            f.pos = None;
+        }
+        f.w = w;
+        f.h = h;
+        true
+    }
+
+    /// Moves and resizes a floating window; `rect` is in the coordinates given to `arrange`.
+    pub fn set_floating_rect(&mut self, id: WindowId, rect: Rect) -> bool {
+        let origin = self.last_area.map(|a| (a.x, a.y)).unwrap_or_default();
+        let Some(f) = self.floating.iter_mut().find(|f| f.id == id) else {
+            return false;
+        };
+        f.pos = Some((rect.x - origin.0, rect.y - origin.1));
+        f.w = rect.w.max(FLOAT_MIN);
+        f.h = rect.h.max(FLOAT_MIN);
+        true
+    }
+
+    pub fn take(&mut self, id: WindowId) -> Option<Taken> {
+        if let Some(i) = self.floating.iter().position(|f| f.id == id) {
+            let f = self.floating.remove(i);
+            if self.floating.is_empty() {
+                self.floating_focus = false;
+            }
+            return Some(Taken::Floating(f));
+        }
+        self.active.remove_window(id).then_some(Taken::Tiled)
+    }
+
+    pub fn put(&mut self, id: WindowId, taken: Taken) {
+        match taken {
+            Taken::Tiled => self.add_window(id),
+            Taken::Floating(f) => {
+                self.floating.push(Floater { id, ..f });
+                self.floating_focus = true;
+            }
+        }
+    }
+
+    fn toggle_floating(&mut self) -> bool {
+        let Some(id) = self.focused() else {
+            return false;
+        };
+        match self.take(id) {
+            Some(Taken::Floating(f)) => {
+                self.float_memory.insert(id, f);
+                self.add_window(id);
+            }
+            Some(Taken::Tiled) => {
+                let f = self.float_memory.remove(&id).unwrap_or_else(|| {
+                    let (w, h) = self
+                        .last_tiled
+                        .get(&id)
+                        .map(|r| (r.w, r.h))
+                        .unwrap_or_default();
+                    Floater {
+                        id,
+                        pos: None,
+                        w,
+                        h,
+                    }
+                });
+                self.put(id, Taken::Floating(f));
+            }
+            None => return false,
+        }
+        true
+    }
+
+    fn switch_focus_floating(&mut self) -> bool {
+        let want = !self.on_floating();
+        if want && self.floating.is_empty() || !want && self.active.focused().is_none() {
+            return false;
+        }
+        self.floating_focus = want;
+        true
+    }
+
+    /// Whether focus is on the floating layer: chosen, or the only place with windows.
+    fn on_floating(&self) -> bool {
+        !self.floating.is_empty() && (self.floating_focus || self.active.focused().is_none())
+    }
+
+    fn raise(&mut self, id: WindowId) {
+        if let Some(i) = self.floating.iter().position(|f| f.id == id) {
+            let f = self.floating.remove(i);
+            self.floating.push(f);
+        }
+    }
+
+    fn floating_rect(&self, f: &Floater, area: Rect) -> Rect {
+        let (x, y) = f
+            .pos
+            .unwrap_or(((area.w - f.w) / 2.0, (area.h - f.h) / 2.0));
+        Rect::new(area.x + x, area.y + y, f.w, f.h)
+    }
+
+    /// Commands for the focused floating window. Returns None for those it has no meaning for.
+    fn apply_floating(&mut self, cmd: Command) -> Option<bool> {
+        let area = self
+            .last_area
+            .unwrap_or(Rect::new(0.0, 0.0, 1000.0, 1000.0));
+        let top = *self.floating.last()?;
+        let rect = self.floating_rect(&top, area);
+        let changed = match cmd {
+            Command::Focus(dir) => {
+                let center = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+                let (cx, cy) = center(rect);
+                let next = self
+                    .floating
+                    .iter()
+                    .filter(|f| f.id != top.id)
+                    .filter_map(|f| {
+                        let (x, y) = center(self.floating_rect(f, area));
+                        let (dx, dy) = (x - cx, y - cy);
+                        let ahead = match dir {
+                            Direction::Left => -dx,
+                            Direction::Right => dx,
+                            Direction::Up => -dy,
+                            Direction::Down => dy,
+                        };
+                        (ahead > 0.0).then_some((f.id, dx * dx + dy * dy))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                match next {
+                    Some((id, _)) => {
+                        self.raise(id);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            Command::Move(dir) => {
+                let (dx, dy) = match dir {
+                    Direction::Left => (-FLOAT_STEP, 0.0),
+                    Direction::Right => (FLOAT_STEP, 0.0),
+                    Direction::Up => (0.0, -FLOAT_STEP),
+                    Direction::Down => (0.0, FLOAT_STEP),
+                };
+                let r = Rect::new(rect.x + dx, rect.y + dy, rect.w, rect.h);
+                self.set_floating_rect(top.id, r)
+            }
+            Command::AdjustWidth(d) => {
+                let (w, h) = (
+                    (rect.w + d * area.w).max(FLOAT_MIN),
+                    (rect.h + d * area.h).max(FLOAT_MIN),
+                );
+                self.set_floating_size(top.id, w, h)
+            }
+            Command::CenterFocused => {
+                if let Some(f) = self.floating.last_mut() {
+                    f.pos = None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        Some(changed)
+    }
 }
 
 impl Layout for Workspace {
     fn add_window(&mut self, id: WindowId) {
         self.active.add_window(id);
+        self.floating_focus = false;
     }
 
     fn remove_window(&mut self, id: WindowId) -> bool {
-        self.active.remove_window(id)
+        self.float_memory.remove(&id);
+        self.last_tiled.remove(&id);
+        self.take(id).is_some()
     }
 
     fn focused(&self) -> Option<WindowId> {
-        self.active.focused()
+        match self.floating.last() {
+            Some(f) if self.on_floating() => Some(f.id),
+            _ => self.active.focused(),
+        }
     }
 
     fn focus_window(&mut self, id: WindowId) -> bool {
-        self.active.focus_window(id)
+        if self.is_floating(id) {
+            self.raise(id);
+            self.floating_focus = true;
+            return true;
+        }
+        let ok = self.active.focus_window(id);
+        if ok {
+            self.floating_focus = false;
+        }
+        ok
     }
 
+    /// Tiled windows in layout order, then floating ones from bottom to top.
     fn windows(&self) -> Vec<WindowId> {
-        self.active.windows()
+        let mut all = self.active.windows();
+        all.extend(self.floating.iter().map(|f| f.id));
+        all
     }
 
     fn apply(&mut self, cmd: Command) -> bool {
         match cmd {
             Command::SetLayout(kind) => self.set_layout(kind),
             Command::CycleLayout(step) => self.cycle_layout(step),
+            Command::ToggleFloating => self.toggle_floating(),
+            Command::SwitchFocusFloating => self.switch_focus_floating(),
+            _ if self.on_floating() => self.apply_floating(cmd).unwrap_or(false),
             _ => self.active.apply(cmd),
         }
     }
 
     fn arrange(&mut self, area: Rect) -> Vec<Placement> {
-        self.active.arrange(area)
+        self.last_area = Some(area);
+        let mut out = self.active.arrange(area);
+        self.last_tiled = out.iter().map(|p| (p.id, p.rect)).collect();
+        for i in 0..self.floating.len() {
+            let f = self.floating[i];
+            let rect = self.floating_rect(&f, area);
+            if f.pos.is_none() && f.w > 0.0 {
+                self.floating[i].pos = Some((rect.x - area.x, rect.y - area.y));
+            }
+            out.push(Placement {
+                id: f.id,
+                rect,
+                visible: true,
+            });
+        }
+        out
     }
 
     fn reorder(&mut self, order: &[WindowId]) {
-        self.active.reorder(order);
+        let tiled: Vec<_> = order
+            .iter()
+            .copied()
+            .filter(|id| !self.is_floating(*id))
+            .collect();
+        self.active.reorder(&tiled);
     }
 
     fn set_settings(&mut self, settings: Settings) {
@@ -232,6 +496,57 @@ mod tests {
             r2.w,
             wide.iter().find(|p| p.id == WindowId(2)).unwrap().rect.w
         );
+    }
+
+    #[test]
+    fn floating_toggles_and_keeps_its_place() {
+        let area = Rect::new(0.0, 0.0, 1000.0, 600.0);
+        let mut w = ws(2);
+        let before = w.arrange(area);
+        let tiled = before.iter().find(|p| p.id == WindowId(2)).unwrap().rect;
+        assert!(w.apply(Command::ToggleFloating));
+        assert!(w.is_floating(WindowId(2)));
+        assert_eq!(w.focused(), Some(WindowId(2)));
+        let p = w.arrange(area);
+        assert_eq!(p.last().unwrap().id, WindowId(2));
+        let r = p.last().unwrap().rect;
+        assert_eq!((r.w, r.h), (tiled.w, tiled.h));
+        assert_eq!(r.x + r.w / 2.0, 500.0);
+
+        assert!(w.apply(Command::Move(Direction::Right)));
+        let moved = w.arrange(area).last().unwrap().rect;
+        assert_eq!(moved.x, r.x + FLOAT_STEP);
+        assert!(w.apply(Command::ToggleFloating));
+        assert!(!w.is_floating(WindowId(2)));
+        assert_eq!(w.windows(), vec![WindowId(1), WindowId(2)]);
+        assert!(w.apply(Command::ToggleFloating));
+        assert_eq!(w.arrange(area).last().unwrap().rect, moved);
+    }
+
+    #[test]
+    fn focus_moves_between_layers() {
+        let area = Rect::new(0.0, 0.0, 1000.0, 600.0);
+        let mut w = ws(2);
+        w.add_floating(WindowId(10), 200.0, 100.0);
+        w.add_floating(WindowId(11), 0.0, 0.0);
+        assert_eq!(w.focused(), Some(WindowId(11)));
+        let p = w.arrange(area);
+        assert_eq!(p.last().unwrap().rect.w, 0.0);
+        assert!(w.set_floating_size(WindowId(11), 300.0, 200.0));
+        let r = w.arrange(area).last().unwrap().rect;
+        assert_eq!((r.x, r.y, r.w, r.h), (350.0, 200.0, 300.0, 200.0));
+
+        assert!(w.apply(Command::SwitchFocusFloating));
+        assert_eq!(w.focused(), Some(WindowId(2)));
+        assert!(w.apply(Command::Focus(Direction::Left)));
+        assert_eq!(w.focused(), Some(WindowId(1)));
+        assert!(w.focus_window(WindowId(10)));
+        assert_eq!(w.arrange(area).last().unwrap().id, WindowId(10));
+        assert!(w.remove_window(WindowId(10)));
+        assert_eq!(w.focused(), Some(WindowId(11)));
+        assert!(w.remove_window(WindowId(11)));
+        assert_eq!(w.focused(), Some(WindowId(1)));
+        assert!(!w.apply(Command::SwitchFocusFloating));
     }
 
     #[test]

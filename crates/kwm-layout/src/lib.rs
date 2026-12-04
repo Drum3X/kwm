@@ -18,7 +18,7 @@ pub use master::Master;
 pub use monocle::Monocle;
 pub use scrolling::Scrolling;
 pub use strip::Strip;
-pub use workspace::{LayoutKind, Workspace};
+pub use workspace::{Floater, LayoutKind, Taken, Workspace};
 pub use workspaces::{WorkspaceTarget, Workspaces};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -60,6 +60,10 @@ pub enum Command {
     FocusWorkspace(WorkspaceTarget),
     /// Sends the focused window to another workspace without following it.
     MoveToWorkspace(WorkspaceTarget),
+    /// Moves the focused window between the tiled layout and the floating layer.
+    ToggleFloating,
+    /// Moves focus between the floating layer and the tiled layout.
+    SwitchFocusFloating,
 }
 
 #[derive(Debug, Clone, PartialEq)]

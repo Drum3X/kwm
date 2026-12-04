@@ -78,9 +78,12 @@ impl Workspaces {
         while self.list.len() > count {
             let gone = self.list.pop().expect("more than one workspace");
             let last = self.list.len() - 1;
+            let mut gone = gone;
             for id in gone.windows() {
-                self.list[last].add_window(id);
-                self.home.insert(id, last);
+                if let Some(t) = gone.take(id) {
+                    self.list[last].put(id, t);
+                    self.home.insert(id, last);
+                }
             }
         }
         self.active = self.active.min(count - 1);
@@ -119,10 +122,42 @@ impl Workspaces {
         let Some(id) = self.list[self.active].focused() else {
             return false;
         };
-        self.list[self.active].remove_window(id);
-        self.list[i].add_window(id);
+        let Some(t) = self.list[self.active].take(id) else {
+            return false;
+        };
+        self.list[i].put(id, t);
         self.home.insert(id, i);
         true
+    }
+
+    /// Adds a window to workspace `i` (the active one when out of range), floating with the
+    /// given size when `floating` is set. A zero size lets the client choose.
+    pub fn add_window_to(&mut self, i: Option<usize>, id: WindowId, floating: Option<(f64, f64)>) {
+        let i = i.filter(|i| *i < self.list.len()).unwrap_or(self.active);
+        match floating {
+            Some((w, h)) => self.list[i].add_floating(id, w, h),
+            None => self.list[i].add_window(id),
+        }
+        self.home.insert(id, i);
+    }
+
+    pub fn is_floating(&self, id: WindowId) -> bool {
+        self.workspace_of(id)
+            .is_some_and(|i| self.list[i].is_floating(id))
+    }
+
+    pub fn set_floating_size(&mut self, id: WindowId, w: f64, h: f64) -> bool {
+        match self.workspace_of(id) {
+            Some(i) => self.list[i].set_floating_size(id, w, h),
+            None => false,
+        }
+    }
+
+    pub fn set_floating_rect(&mut self, id: WindowId, rect: Rect) -> bool {
+        match self.workspace_of(id) {
+            Some(i) => self.list[i].set_floating_rect(id, rect),
+            None => false,
+        }
     }
 
     /// Workspaces and their windows in order, for IPC.
@@ -271,6 +306,9 @@ mod tests {
         Next(bool),
         Count(usize),
         Layout(usize),
+        Float,
+        SwitchLayer,
+        FloatMove(usize),
     }
 
     proptest! {
@@ -284,6 +322,9 @@ mod tests {
             1 => any::<bool>().prop_map(Op::Next),
             1 => (0usize..6).prop_map(Op::Count),
             1 => (0usize..5).prop_map(Op::Layout),
+            2 => Just(Op::Float),
+            1 => Just(Op::SwitchLayer),
+            1 => (0usize..4).prop_map(Op::FloatMove),
         ], 0..80)) {
             let mut w = ws(3);
             let mut live: Vec<WindowId> = Vec::new();
@@ -317,6 +358,22 @@ mod tests {
                         w.apply(Command::FocusWorkspace(if fwd { Next } else { Previous }));
                     }
                     Op::Count(n) => w.set_count(n),
+                    Op::Float => {
+                        let id = w.focused();
+                        let was = id.is_some_and(|id| w.is_floating(id));
+                        if w.apply(Command::ToggleFloating) {
+                            prop_assert_eq!(w.is_floating(id.unwrap()), !was);
+                            prop_assert_eq!(w.focused(), id);
+                        }
+                    }
+                    Op::SwitchLayer => {
+                        w.apply(Command::SwitchFocusFloating);
+                    }
+                    Op::FloatMove(d) => {
+                        let dirs = [crate::Direction::Left, crate::Direction::Right, crate::Direction::Up, crate::Direction::Down];
+                        w.apply(Command::Move(dirs[d]));
+                        w.apply(Command::Focus(dirs[d]));
+                    }
                     Op::Layout(k) => {
                         w.apply(Command::SetLayout(LayoutKind::ALL[k]));
                     }
@@ -335,6 +392,10 @@ mod tests {
                 want.sort();
                 prop_assert_eq!(all, want);
                 prop_assert_eq!(w.focused().is_some(), !w.windows().is_empty());
+                if let Some(f) = w.focused() {
+                    let p = w.arrange(Rect::new(0.0, 0.0, 900.0, 700.0));
+                    prop_assert!(p.iter().any(|p| p.id == f && p.visible));
+                }
             }
         }
     }

@@ -442,3 +442,79 @@ fn workspaces_keep_their_windows_and_layouts() {
     kwm.action("focus-workspace 9");
     assert!(kwm.window("blue").focused);
 }
+
+#[test]
+fn floating_windows_rules_and_mouse() {
+    const META: u32 = 125;
+    const BTN_LEFT: u32 = 272;
+    const BTN_RIGHT: u32 = 273;
+    let kwm = Kwm::start(
+        "floating",
+        r#"
+        [[rules]]
+        app_id = "^calc$"
+        floating = true
+        width = 400
+        height = 300
+
+        [[rules]]
+        app_id = "^picker$"
+        floating = true
+
+        [[rules]]
+        app_id = "^mail$"
+        workspace = 2
+        "#,
+    );
+    let pointer = |x: f64, y: f64| {
+        assert_eq!(kwm.send(Request::PointerMotion { x, y }), Reply::Ok);
+    };
+    let button = |button: u32, pressed: bool| {
+        assert_eq!(
+            kwm.send(Request::PointerButton { button, pressed }),
+            Reply::Ok
+        );
+    };
+
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.spawn_client("calc", "0000ff");
+    kwm.expect_geometry("calc", (440, 210, 400, 300));
+    assert!(kwm.window("calc").floating);
+    kwm.action(&format!(
+        "spawn {CLIENT} --app-id fixed --color 00ff00 --fixed 320x240"
+    ));
+    kwm.expect_geometry("fixed", (480, 240, 320, 240));
+    assert!(kwm.window("fixed").floating && kwm.window("fixed").focused);
+    kwm.wait_for_pixels(&[((640, 360), GREEN), ((460, 230), BLUE), ((100, 360), RED)]);
+    kwm.spawn_client("picker", "ffff00");
+    kwm.expect_geometry("picker", (490, 260, 300, 200));
+    kwm.spawn_client("mail", "ff00ff");
+    kwm.wait_for_window("mail");
+    let mail = kwm.window("mail");
+    assert!(
+        mail.workspace == 2 && !mail.visible && !mail.floating,
+        "{mail:?}"
+    );
+
+    // Mod + left drag moves, Mod + right drag near a corner resizes from that corner.
+    kwm.key(META, true);
+    pointer(640.0, 360.0);
+    button(BTN_LEFT, true);
+    pointer(740.0, 410.0);
+    button(BTN_LEFT, false);
+    kwm.expect_geometry("picker", (590, 310, 300, 200));
+    pointer(880.0, 500.0);
+    button(BTN_RIGHT, true);
+    pointer(930.0, 550.0);
+    button(BTN_RIGHT, false);
+    kwm.key(META, false);
+    kwm.expect_geometry("picker", (590, 310, 350, 250));
+    kwm.wait_for_pixels(&[((900, 520), [255, 255, 0])]);
+
+    kwm.action("toggle-floating");
+    kwm.expect_geometry("picker", (644, 8, 628, 704));
+    assert!(!kwm.window("picker").floating);
+    kwm.action("switch-focus-floating");
+    assert!(kwm.window("fixed").focused);
+}
