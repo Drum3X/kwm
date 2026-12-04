@@ -1,7 +1,7 @@
 //! Scrollable tiling: an endless horizontal strip of columns, each holding one or more
 //! windows stacked vertically. The working area is a viewport onto the strip.
 
-use crate::{Command, Direction, Layout, Placement, Rect, Settings, Width, WindowId};
+use crate::{CenterColumn, Command, Direction, Layout, Placement, Rect, Settings, Width, WindowId};
 
 const MIN_PROPORTION: f64 = 0.05;
 
@@ -41,9 +41,13 @@ pub struct Scrolling {
     pin: Option<(usize, f64)>,
     /// While a touchpad gesture scrolls the view: where it has taken it.
     gesture: Option<f64>,
-    /// The view was centred on the focused column on purpose and may show empty space past
-    /// either end; otherwise the view never does.
-    centered: bool,
+    /// The column the view was last placed for, to know where focus came from.
+    last_active: Option<usize>,
+    /// The view was centred on purpose (center-focused) and may show space past an end.
+    free_view: bool,
+    /// The column just opened right of the focused one, and the view before it opened: if
+    /// it closes before focus moves elsewhere, focus and view go back (as in niri).
+    prev_on_removal: Option<(usize, f64)>,
     settings: Settings,
     /// Usable width from the last `arrange`, used to turn fixed widths into proportions.
     last_usable_width: f64,
@@ -57,7 +61,9 @@ impl Scrolling {
             view_offset: 0.0,
             pin: None,
             gesture: None,
-            centered: false,
+            last_active: None,
+            free_view: false,
+            prev_on_removal: None,
             settings,
             last_usable_width: 0.0,
         }
@@ -104,9 +110,11 @@ impl Scrolling {
             .collect()
     }
 
+    /// Where the view goes to show the active column, as niri computes it.
     fn update_view(&mut self, usable: f64) {
         if self.columns.is_empty() {
             self.view_offset = 0.0;
+            self.last_active = None;
             return;
         }
         let xs = self.column_xs(usable);
@@ -122,22 +130,49 @@ impl Scrolling {
             self.view_offset = pinned.max(cx - usable + 1.0).min(cx + cw - 1.0);
             return;
         }
-        let (last_x, last_w) = xs[xs.len() - 1];
-        if last_x + last_w <= usable {
-            self.view_offset = 0.0;
-            return;
-        }
+        let prev = self.last_active.replace(self.active);
         let (cx, cw) = xs[self.active];
-        if cw >= usable || cx < self.view_offset {
-            self.view_offset = cx;
-        } else if cx + cw > self.view_offset + usable {
-            self.view_offset = cx + cw - usable;
+        let view = self.view_offset;
+        let mut free = self.free_view || self.centering();
+        self.view_offset = if self.centering() {
+            centered(usable, cx, cw)
+        } else {
+            match (self.settings.center_focused_column, prev) {
+                (CenterColumn::OnOverflow, Some(prev)) if prev != self.active => {
+                    let n = xs.len();
+                    let source = if prev > self.active {
+                        (self.active + 1).min(n - 1)
+                    } else {
+                        self.active.saturating_sub(1)
+                    };
+                    let (sx, sw) = xs[source];
+                    let together = if sx < cx { cx - sx + cw } else { sx - cx + sw };
+                    // The working area here already leaves out the outer gaps niri adds.
+                    if together <= usable {
+                        fit(view, usable, cx, cw)
+                    } else {
+                        free = true;
+                        centered(usable, cx, cw)
+                    }
+                }
+                _ => fit(view, usable, cx, cw),
+            }
+        };
+        if !free {
+            // No empty space past either end of the strip, as after a column closes or shrinks.
+            let total = xs.last().map_or(0.0, |(x, w)| x + w);
+            let max = (total - usable).max(0.0);
+            let settled = self.view_offset.min(max).max(0.0);
+            if cx >= settled && cx + cw <= settled + usable {
+                self.view_offset = settled;
+            }
         }
-        if !self.centered {
-            // After a column closes or shrinks, no empty space stays past the end.
-            let max = (last_x + last_w - usable).max(0.0);
-            self.view_offset = self.view_offset.clamp(0.0, max);
-        }
+    }
+
+    /// Whether the view always centres the active column.
+    fn centering(&self) -> bool {
+        self.settings.center_focused_column == CenterColumn::Always
+            || (self.settings.always_center_single_column && self.columns.len() <= 1)
     }
 
     /// How far a gesture may scroll the view: a little past either end.
@@ -147,27 +182,68 @@ impl Scrolling {
         (-slack, (total - usable).max(0.0) + slack)
     }
 
-    /// Ends a gesture: the view settles with the column nearest to where it was heading
-    /// (`velocity` in pixels per second carries it on) at the left edge, and that column
-    /// gets the focus.
+    /// Ends a gesture as niri does: the view settles on the snapping point (a column's left
+    /// edge, right edge or centre) nearest to where the swipe's speed (`velocity`, pixels per
+    /// second) would carry it, not past the first or last column unless released beyond
+    /// them, and the column furthest in the swipe's direction that is fully in view gets the
+    /// focus.
     fn end_scroll(&mut self, velocity: f64) -> bool {
-        let Some(v) = self.gesture.take() else {
+        let Some(current) = self.gesture.take() else {
             return false;
         };
         let usable = self.last_usable_width;
         let xs = self.column_xs(usable);
-        let total = xs.last().map_or(0.0, |(x, w)| x + w);
-        let max = (total - usable).max(0.0);
-        let heading = (v + velocity * 0.15).clamp(0.0, max);
-        let Some(i) = (0..xs.len()).min_by(|a, b| {
-            (xs[*a].0.min(max) - heading)
-                .abs()
-                .total_cmp(&(xs[*b].0.min(max) - heading).abs())
-        }) else {
+        if xs.is_empty() {
+            return true;
+        }
+        let target = current + velocity * PROJECTION;
+        let centering = self.centering();
+        let mut snaps: Vec<(f64, usize)> = Vec::new();
+        for (i, &(cx, cw)) in xs.iter().enumerate() {
+            snaps.push((centered(usable, cx, cw), i));
+            if !centering {
+                snaps.push((cx, i));
+                snaps.push((cx + cw - usable, i));
+            }
+        }
+        if !centering {
+            let (mut left, mut right) = (xs[0].0, {
+                let (x, w) = xs[xs.len() - 1];
+                x + w - usable
+            });
+            if left > right {
+                std::mem::swap(&mut left, &mut right);
+            }
+            snaps.retain(|(v, _)| {
+                (current < left || left <= *v) && (right < current || *v <= right)
+            });
+        }
+        let Some(&(view, mut col)) = snaps
+            .iter()
+            .min_by(|a, b| (a.0 - target).abs().total_cmp(&(b.0 - target).abs()))
+        else {
             return true;
         };
-        self.active = i;
-        self.view_offset = xs[i].0.min(max);
+        if !centering {
+            if target >= current {
+                for (i, &(cx, cw)) in xs.iter().enumerate().skip(col + 1) {
+                    if cx + cw > view + usable {
+                        break;
+                    }
+                    col = i;
+                }
+            } else {
+                for (i, &(cx, _)) in xs.iter().enumerate().take(col).rev() {
+                    if cx < view {
+                        break;
+                    }
+                    col = i;
+                }
+            }
+        }
+        self.active = col;
+        self.last_active = Some(col);
+        self.view_offset = view;
         true
     }
 
@@ -217,6 +293,38 @@ impl Scrolling {
     }
 }
 
+/// Seconds of its speed a released swipe carries on for: niri's touchpad deceleration of 0.997
+/// per millisecond, -1 / (1000 ln 0.997).
+const PROJECTION: f64 = 0.3328;
+
+/// The view that shows a column of width `cw` at `cx`, moving as little as possible from `view`
+/// (niri's `compute_new_view_offset`): unchanged when it is fully visible, otherwise aligned to
+/// whichever edge is nearer. A column wider than the view is left-aligned.
+fn fit(view: f64, usable: f64, cx: f64, cw: f64) -> f64 {
+    if cw >= usable {
+        return cx;
+    }
+    if cx >= view && cx + cw <= view + usable {
+        return view;
+    }
+    let to_left = (view - cx).abs();
+    let to_right = (view + usable - (cx + cw)).abs();
+    if to_left <= to_right {
+        cx
+    } else {
+        cx + cw - usable
+    }
+}
+
+/// The view with the column centred; a column wider than the view is left-aligned.
+fn centered(usable: f64, cx: f64, cw: f64) -> f64 {
+    if cw >= usable {
+        cx
+    } else {
+        cx - (usable - cw) / 2.0
+    }
+}
+
 impl Layout for Scrolling {
     fn add_window(&mut self, id: WindowId) {
         self.pin = None;
@@ -227,21 +335,38 @@ impl Layout for Scrolling {
         } else {
             self.active += 1;
             self.columns.insert(self.active, col);
+            self.prev_on_removal = Some((self.active, self.view_offset));
         }
     }
 
     fn remove_window(&mut self, id: WindowId) -> bool {
         self.pin = None;
-        self.centered = false;
+        self.free_view = false;
         let Some((c, i)) = self.find(id) else {
             return false;
         };
+        let usable = self.last_usable_width;
+        let removed_width = self.column_width(&self.columns[c], usable) + self.settings.gap;
         let col = &mut self.columns[c];
         col.windows.remove(i);
         if col.windows.is_empty() {
             self.columns.remove(c);
-            if c < self.active || (c == self.active && c > 0) {
+            let restore = self.prev_on_removal.take();
+            if c < self.active {
+                // The focused column keeps its place on screen.
                 self.active -= 1;
+                self.view_offset -= removed_width;
+                self.last_active = Some(self.active);
+            } else if c == self.active {
+                match restore {
+                    Some((opened, view)) if opened == c && c > 0 => {
+                        self.active = c - 1;
+                        self.view_offset = view;
+                        self.last_active = Some(self.active);
+                    }
+                    // The next column slides into its place and gets the focus.
+                    _ => self.active = c.min(self.columns.len().saturating_sub(1)),
+                }
             }
             self.active = self.active.min(self.columns.len().saturating_sub(1));
         } else if i < col.active || col.active >= col.windows.len() {
@@ -259,6 +384,9 @@ impl Layout for Scrolling {
         let Some((c, i)) = self.find(id) else {
             return false;
         };
+        if c != self.active {
+            self.prev_on_removal = None;
+        }
         self.active = c;
         self.columns[c].active = i;
         true
@@ -285,7 +413,10 @@ impl Layout for Scrolling {
                 self.gesture = Some(v.clamp(lo, hi));
                 return true;
             }
-            Command::EndScrollView(velocity) => return self.end_scroll(velocity),
+            Command::EndScrollView(velocity) => {
+                self.prev_on_removal = None;
+                return self.end_scroll(velocity);
+            }
             _ => self.gesture = None,
         }
         if let Command::Resize { dx, .. } = cmd {
@@ -300,7 +431,8 @@ impl Layout for Scrolling {
             return changed;
         }
         self.pin = None;
-        self.centered = matches!(cmd, Command::CenterFocused);
+        self.prev_on_removal = None;
+        self.free_view = matches!(cmd, Command::CenterFocused);
         match cmd {
             Command::Focus(Direction::Left) if self.active > 0 => self.active -= 1,
             Command::Focus(Direction::Right) if self.active + 1 < n => self.active += 1,
@@ -514,14 +646,14 @@ mod tests {
         assert_eq!(rect_of(&l.arrange(AREA), 1).x, 8.0 + 476.0);
         l.apply(Command::ScrollView(5000.0));
         assert!(l.apply(Command::EndScrollView(0.0)));
-        assert_eq!(l.focused(), Some(WindowId(3)));
-        assert_eq!(rect_of(&l.arrange(AREA), 3).x, 8.0);
+        assert_eq!(l.focused(), Some(WindowId(4)));
+        assert_eq!(rect_of(&l.arrange(AREA), 4).right(), 1912.0);
         assert!(!l.apply(Command::EndScrollView(0.0)));
         // Speed carries it on past the nearest column.
         l.apply(Command::FocusFirst);
         l.arrange(AREA);
         l.apply(Command::ScrollView(100.0));
-        l.apply(Command::EndScrollView(8000.0));
+        l.apply(Command::EndScrollView(1000.0));
         assert_eq!(l.focused(), Some(WindowId(2)));
     }
 
@@ -569,18 +701,73 @@ mod tests {
     }
 
     #[test]
-    fn closing_focused_column_focuses_left_neighbour() {
+    fn closing_a_column_focuses_as_niri_does() {
         let mut l = layout();
         for i in 1..=3 {
             l.add_window(WindowId(i));
         }
+        l.arrange(AREA);
+        // A column just opened and closed again: focus and view go back to where they were.
+        let view = l.view_offset();
+        l.add_window(WindowId(4));
+        l.arrange(AREA);
+        assert!(l.view_offset() > view);
+        l.remove_window(WindowId(4));
+        assert_eq!(l.focused(), Some(WindowId(3)));
+        l.arrange(AREA);
+        assert_eq!(l.view_offset(), view);
+        // Otherwise the next column slides into its place and gets the focus.
         l.apply(Command::Focus(Direction::Left));
+        l.arrange(AREA);
         l.remove_window(WindowId(2));
-        assert_eq!(l.focused(), Some(WindowId(1)));
-        l.remove_window(WindowId(1));
         assert_eq!(l.focused(), Some(WindowId(3)));
         l.remove_window(WindowId(3));
+        assert_eq!(l.focused(), Some(WindowId(1)));
+        l.remove_window(WindowId(1));
         assert_eq!(l.focused(), None);
+    }
+
+    #[test]
+    fn closing_a_column_on_the_left_keeps_the_focused_one_in_place() {
+        let mut l = layout();
+        for i in 1..=4 {
+            l.add_window(WindowId(i));
+        }
+        let x = rect_of(&l.arrange(AREA), 4).x;
+        l.remove_window(WindowId(2));
+        assert_eq!(rect_of(&l.arrange(AREA), 4).x, x);
+    }
+
+    #[test]
+    fn centring_modes() {
+        let mut l = Scrolling::new(Settings {
+            center_focused_column: CenterColumn::Always,
+            ..Settings::default()
+        });
+        l.add_window(WindowId(1));
+        let r = rect_of(&l.arrange(AREA), 1);
+        assert_eq!(r.x - 8.0, 1904.0 - (r.x - 8.0 + r.w));
+        let mut l = Scrolling::new(Settings {
+            center_focused_column: CenterColumn::OnOverflow,
+            preset_widths: vec![0.75],
+            ..Settings::default()
+        });
+        for i in 1..=3 {
+            l.add_window(WindowId(i));
+        }
+        l.apply(Command::FocusFirst);
+        l.arrange(AREA);
+        // Two half columns fit together: the view only scrolls.
+        l.apply(Command::Focus(Direction::Right));
+        let r = rect_of(&l.arrange(AREA), 2);
+        assert_eq!(r.right(), 1912.0);
+        // A wide column does not fit with its neighbour: it is centred.
+        l.apply(Command::CycleWidth);
+        l.apply(Command::Focus(Direction::Left));
+        l.arrange(AREA);
+        l.apply(Command::Focus(Direction::Right));
+        let r = rect_of(&l.arrange(AREA), 2);
+        assert!((r.x - 8.0 - (1904.0 - r.w) / 2.0).abs() < 1e-9, "{r:?}");
     }
 
     #[test]

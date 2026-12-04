@@ -14,10 +14,12 @@ use crate::{
 const DECIDE: f64 = 16.0;
 /// Finger travel for a whole workspace switch, as in niri.
 const WORKSPACE_TRAVEL: f64 = 300.0;
-/// View pixels per unit of finger travel.
-const VIEW_SPEED: f64 = 1.5;
-/// How far, in seconds of its speed, a released swipe is carried on.
-const CARRY: f64 = 0.15;
+/// Finger travel that scrolls the view by one screen width, as in niri.
+const VIEW_TRAVEL: f64 = 1200.0;
+/// Touchpad deceleration per millisecond after a release, as in niri.
+const DECELERATION: f64 = 0.997;
+/// How far back finger movement counts for the speed.
+const HISTORY_US: u64 = 150_000;
 
 #[derive(Debug, Default)]
 pub enum Gesture {
@@ -44,20 +46,43 @@ impl Gesture {
     }
 }
 
-/// Smoothed finger speed in units per second.
-#[derive(Debug, Default, Clone, Copy)]
+/// Finger movement and its speed over the last moments; niri's SwipeTracker.
+#[derive(Debug, Default, Clone)]
 pub struct Tracker {
-    velocity: f64,
-    last_us: Option<u64>,
+    history: std::collections::VecDeque<(f64, u64)>,
 }
 
 impl Tracker {
     fn push(&mut self, delta: f64, time_us: u64) {
-        if let Some(last) = self.last_us {
-            let dt = (time_us.saturating_sub(last) as f64 / 1e6).max(1e-3);
-            self.velocity = 0.6 * self.velocity + 0.4 * (delta / dt);
+        if self.history.back().is_some_and(|(_, t)| time_us < *t) {
+            return;
         }
-        self.last_us = Some(time_us);
+        self.history.push_back((delta, time_us));
+        while self
+            .history
+            .front()
+            .is_some_and(|(_, t)| *t + HISTORY_US < time_us)
+        {
+            self.history.pop_front();
+        }
+    }
+
+    /// Units per second.
+    fn velocity(&self) -> f64 {
+        let (Some((_, first)), Some((_, last))) = (self.history.front(), self.history.back())
+        else {
+            return 0.0;
+        };
+        let span = (last - first) as f64 / 1e6;
+        if span <= 0.0 {
+            return 0.0;
+        }
+        self.history.iter().map(|(d, _)| d).sum::<f64>() / span
+    }
+
+    /// How much further the movement goes while it slows down to a stop.
+    fn carry(&self) -> f64 {
+        -self.velocity() / (1000.0 * DECELERATION.ln())
     }
 }
 
@@ -108,7 +133,8 @@ impl State {
             }
             Gesture::View(tracker) => {
                 tracker.push(dx, time_us);
-                if self.workspaces.apply(Command::ScrollView(-dx * VIEW_SPEED)) {
+                let norm = self.view_norm();
+                if self.workspaces.apply(Command::ScrollView(-dx * norm)) {
                     self.needs_relayout = true;
                 }
             }
@@ -125,26 +151,36 @@ impl State {
         }
     }
 
-    pub fn swipe_end(&mut self, cancelled: bool) {
+    pub fn swipe_end(&mut self, cancelled: bool, time_us: u64) {
         match std::mem::take(&mut self.gesture) {
-            Gesture::View(tracker) => {
-                let velocity = if cancelled { 0.0 } else { tracker.velocity };
+            Gesture::View(mut tracker) => {
+                // A pause before lifting the fingers slows the swipe down.
+                tracker.push(0.0, time_us);
+                let velocity = if cancelled { 0.0 } else { tracker.velocity() };
+                let norm = self.view_norm();
                 self.workspaces
-                    .apply(Command::EndScrollView(-velocity * VIEW_SPEED));
+                    .apply(Command::EndScrollView(-velocity * norm));
                 self.needs_relayout = true;
             }
             Gesture::Workspace {
                 from,
                 travel,
-                tracker,
+                mut tracker,
             } => {
+                tracker.push(0.0, time_us);
                 let p = -travel / WORKSPACE_TRAVEL;
-                let speed = -tracker.velocity / WORKSPACE_TRAVEL;
-                let commit = !cancelled && (p + speed * CARRY).abs() > 0.5;
+                let speed = -tracker.velocity() / WORKSPACE_TRAVEL;
+                let end = p - tracker.carry() / WORKSPACE_TRAVEL;
+                let commit = !cancelled && end.abs() > 0.5 && end.signum() == p.signum();
                 self.release_workspace_switch(from, p, speed, commit);
             }
             _ => {}
         }
+    }
+
+    /// View pixels per unit of finger travel on the focused screen.
+    fn view_norm(&self) -> f64 {
+        self.output_area().map_or(1.0, |a| a.w / VIEW_TRAVEL)
     }
 
     /// Shows the switch from workspace `from` towards its neighbour `p` of the way (negative

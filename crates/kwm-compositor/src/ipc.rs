@@ -157,8 +157,8 @@ impl State {
                 match phase {
                     SwipePhase::Begin => self.swipe_begin(fingers),
                     SwipePhase::Update => self.swipe_update(dx, dy, time_us),
-                    SwipePhase::End => self.swipe_end(false),
-                    SwipePhase::Cancel => self.swipe_end(true),
+                    SwipePhase::End => self.swipe_end(false, time_us),
+                    SwipePhase::Cancel => self.swipe_end(true, time_us),
                 }
                 if self.needs_relayout {
                     self.relayout();

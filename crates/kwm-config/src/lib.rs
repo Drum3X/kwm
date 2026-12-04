@@ -193,6 +193,8 @@ struct RawLayout {
     default: Option<String>,
     master_ratio: Option<f64>,
     master_count: Option<usize>,
+    center_focused_column: Option<String>,
+    always_center_single_column: Option<bool>,
 }
 
 impl Default for Config {
@@ -287,6 +289,24 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
             .master_count
             .or(bl.master_count)
             .unwrap_or(defaults.master_count),
+        center_focused_column: match ul
+            .center_focused_column
+            .or(bl.center_focused_column)
+            .as_deref()
+        {
+            None | Some("never") => kwm_layout::CenterColumn::Never,
+            Some("always") => kwm_layout::CenterColumn::Always,
+            Some("on-overflow") => kwm_layout::CenterColumn::OnOverflow,
+            Some(other) => {
+                return Err(Error(format!(
+                    "layout.center_focused_column: unknown value {other:?}; known: never, always, on-overflow"
+                )));
+            }
+        },
+        always_center_single_column: ul
+            .always_center_single_column
+            .or(bl.always_center_single_column)
+            .unwrap_or(defaults.always_center_single_column),
     };
     let default_layout = match ul.default.or(bl.default) {
         Some(name) => name

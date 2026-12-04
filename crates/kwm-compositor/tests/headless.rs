@@ -884,7 +884,12 @@ fn screens_share_workspaces_and_each_has_its_own_layout() {
     kwm.expect_geometry("red", (8, 8, 628, 704));
 }
 
+/// A swipe of `steps` moves 20 ms apart, held still for `pause_ms` before the fingers lift.
 fn swipe(kwm: &Kwm, fingers: u32, steps: u32, dx: f64) {
+    swipe_paused(kwm, fingers, steps, dx, 0);
+}
+
+fn swipe_paused(kwm: &Kwm, fingers: u32, steps: u32, dx: f64, pause_ms: u64) {
     use kwm_ipc::SwipePhase::*;
     let send = |phase, dx, time_us| {
         assert_eq!(
@@ -902,7 +907,7 @@ fn swipe(kwm: &Kwm, fingers: u32, steps: u32, dx: f64) {
     for i in 1..=steps {
         send(Update, dx, i as u64 * 20_000);
     }
-    send(End, 0.0, 0);
+    send(End, 0.0, steps as u64 * 20_000 + pause_ms * 1000);
 }
 
 fn active_workspace(kwm: &Kwm) -> usize {
@@ -922,17 +927,18 @@ fn touchpad_swipes_scroll_the_view_and_switch_workspaces() {
     kwm.action("focus-first");
     kwm.expect_geometry("red", (8, 8, 628, 704));
 
-    // Three fingers to the left: the view follows and settles on the next column.
+    // Three fingers to the left: the view follows and settles on the nearest snapping point,
+    // here the next column centred, which gets the focus.
     swipe(&kwm, 3, 15, -10.0);
-    kwm.expect_geometry("green", (8, 8, 628, 704));
+    kwm.expect_geometry("green", (326, 8, 628, 704));
     assert!(kwm.window("green").focused);
 
     // Four fingers far enough to the left: the next workspace.
     swipe(&kwm, 4, 25, -10.0);
     assert_eq!(active_workspace(&kwm), 2);
     assert!(!kwm.window("green").visible);
-    // A short swipe back is not enough and stays.
-    swipe(&kwm, 4, 5, 10.0);
+    // A short swipe back, held still before letting go, is not enough and stays.
+    swipe_paused(&kwm, 4, 5, 10.0, 300);
     assert_eq!(active_workspace(&kwm), 2);
     swipe(&kwm, 4, 25, 10.0);
     assert_eq!(active_workspace(&kwm), 1);

@@ -52,7 +52,7 @@ impl State {
                 self.swipe_update(d.x, d.y, event.time().micros());
             }
             InputEvent::GestureSwipeEnd { event } => {
-                self.swipe_end(GestureEndEvent::cancelled(&event));
+                self.swipe_end(GestureEndEvent::cancelled(&event), event.time().micros());
             }
             InputEvent::PointerButton { event } => {
                 self.pointer_button(event.button_code(), event.state(), event.time());

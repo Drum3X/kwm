@@ -95,6 +95,21 @@ pub struct Settings {
     /// Share of the working area the master column takes.
     pub master_ratio: f64,
     pub master_count: usize,
+    /// Scrolling layout: when the view centres the focused column, as in niri.
+    pub center_focused_column: CenterColumn,
+    /// Scrolling layout: a lone column is always centred.
+    pub always_center_single_column: bool,
+}
+
+/// When the scrolling layout centres the focused column (niri's `center-focused-column`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CenterColumn {
+    /// Only scroll as far as needed to show it.
+    #[default]
+    Never,
+    Always,
+    /// Centre it when it does not fit on screen together with the column focused before.
+    OnOverflow,
 }
 
 impl Default for Settings {
@@ -106,6 +121,8 @@ impl Default for Settings {
             default_width: 0.5,
             master_ratio: 0.55,
             master_count: 1,
+            center_focused_column: CenterColumn::Never,
+            always_center_single_column: false,
         }
     }
 }

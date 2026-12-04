@@ -39,6 +39,11 @@ default = "scrolling"
 # Master layout: share of the width for the master area, and how many windows it holds.
 master_ratio = 0.55
 master_count = 1
+# Scrolling layout, as in niri: when the view centres the focused column ("never" scrolls
+# only as far as needed, "always", or "on-overflow" when it does not fit on screen with the
+# column focused before), and whether a lone column is always centred.
+center_focused_column = "never"
+always_center_single_column = false
 
 # Screens, by connector name as `kwm msg outputs` lists them. Every setting is optional:
 #
