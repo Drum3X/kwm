@@ -64,6 +64,9 @@ pub fn init(
                     Some(output.clone())
                 });
             }
+            for output in state.space.outputs() {
+                state.send_layer_frames(output, Some(Duration::ZERO));
+            }
             TimeoutAction::ToDuration(FRAME)
         })
         .map_err(|e| anyhow!("frame timer: {e}"))?;

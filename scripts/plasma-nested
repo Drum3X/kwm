@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs kwm as a window inside the current Plasma session with plasmashell (panel, desktop)
+# inside it, isolated from the real session: its own DBus session, temporary XDG folders
+# and copies of the Plasma settings, so nothing of the real desktop changes. Closing the
+# kwm window ends everything. Arguments go to kwm.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+"$repo/scripts/run" --help >/dev/null   # build first
+
+if [[ "${1:-}" != "--inner" ]]; then
+  base=$(mktemp -d "${TMPDIR:-/tmp}/kwm-plasma.XXXX")
+  mkdir -p "$base"/{config,data,cache,state}
+  for f in plasma-org.kde.plasma.desktop-appletsrc plasmashellrc kdeglobals kwinrc \
+    kcminputrc plasmarc; do
+    [[ -f ~/.config/$f ]] && cp ~/.config/"$f" "$base/config/"
+  done
+  [[ -d ~/.config/kwm ]] && cp -r ~/.config/kwm "$base/config/"
+  run=$(mktemp -d "${XDG_RUNTIME_DIR:?}/kwmp.XXXX")
+  unit=kwm-plasma-$$
+  trap 'systemctl --user stop "$unit.scope" 2>/dev/null || true; rm -rf "$run" "$base"' EXIT
+  hostwl="$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:?}"
+  echo "kwm log: $base/kwm.log"
+  systemd-run --user --scope --quiet --unit "$unit" -- \
+    dbus-run-session -- "$0" --inner "$base" "$run" "$hostwl" "$@" || true
+  exit 0
+fi
+
+shift
+base=$1 run=$2 hostwl=$3; shift 3
+export XDG_CONFIG_HOME=$base/config XDG_DATA_HOME=$base/data XDG_CACHE_HOME=$base/cache \
+  XDG_STATE_HOME=$base/state XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=$hostwl
+unset DISPLAY
+"$repo/scripts/run" --backend winit "$@" >"$base/kwm.log" 2>&1 &
+kwm=$!
+for _ in $(seq 100); do
+  sock=$(ls "$run" | grep -E '^wayland-[0-9]+$' | head -1 || true)
+  [[ -n "$sock" ]] && break
+  sleep 0.1
+done
+[[ -n "${sock:-}" ]] || { echo "kwm did not start; see $base/kwm.log" >&2; exit 1; }
+WAYLAND_DISPLAY=$sock QT_QPA_PLATFORM=wayland plasmashell --no-respawn >"$base/plasmashell.log" 2>&1 &
+wait $kwm

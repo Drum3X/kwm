@@ -136,7 +136,7 @@ impl State {
             data.output.current_scale().fractional_scale(),
             banner.as_ref(),
             data.output.current_mode().map_or(0, |m| m.size.w),
-            None,
+            Some(&data.output),
         );
         let rendered = {
             let (renderer, mut framebuffer) = match data.backend.bind() {
@@ -170,6 +170,9 @@ impl State {
                 Some(output.clone())
             });
         }
-        data.backend.window().request_redraw();
+        self.send_layer_frames(&output, Some(Duration::ZERO));
+        if let Backend::Winit(data) = &self.backend {
+            data.backend.window().request_redraw();
+        }
     }
 }

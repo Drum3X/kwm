@@ -123,6 +123,16 @@ pub struct State {
     pub pending_vt: Option<i32>,
     pub gesture: crate::gestures::Gesture,
     pub satellite: Option<crate::xwayland::Satellite>,
+    pub layer_shell_state: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
+    /// A layer surface (a panel, a launcher) that has the keyboard instead of the windows.
+    pub layer_focus: Option<WlSurface>,
+    pub kde: crate::kde::KdeState,
+    /// Windows plasmashell gave a role (notifications, applet popups, OSDs): not tiled, kept
+    /// where it put them, above the windows on every workspace.
+    pub shell_windows: HashMap<WindowId, crate::kde::PlasmaRole>,
+    /// The shell window that has the keyboard, such as an open applet popup.
+    pub shell_focus: Option<WindowId>,
+    pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
 
     pub ipc_path: PathBuf,
 }
@@ -160,6 +170,11 @@ impl State {
         let _fractional_scale_state =
             smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         let _viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
+        let layer_shell_state =
+            smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Self>(&dh);
+        let xdg_activation_state =
+            smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
+        crate::kde::create_globals(&dh);
         let _cursor_shape_state =
             smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
@@ -257,6 +272,12 @@ impl State {
             pending_vt: None,
             gesture: crate::gestures::Gesture::None,
             satellite: None,
+            layer_shell_state,
+            layer_focus: None,
+            kde: crate::kde::KdeState::default(),
+            shell_windows: HashMap::new(),
+            shell_focus: None,
+            xdg_activation_state,
             ipc_path,
         };
         state.binds = state.resolve_binds();
@@ -413,6 +434,17 @@ impl State {
         let Some(toplevel) = self.windows.get(&id).and_then(|w| w.toplevel()).cloned() else {
             return;
         };
+        if let Some(plasma) = crate::kde::plasma_surface(toplevel.wl_surface())
+            && plasma.role.is_shell()
+        {
+            tracing::debug!(role = ?plasma.role, "placing a shell window");
+            self.shell_windows.insert(id, plasma.role);
+            if plasma.role.takes_focus() {
+                self.shell_focus = Some(id);
+            }
+            self.needs_relayout = true;
+            return;
+        }
         let (app_id, title) = toplevel_names(&toplevel);
         let (min, max) = with_states(toplevel.wl_surface(), |states| {
             let mut cached = states.cached_state.get::<SurfaceCachedState>();
@@ -462,6 +494,18 @@ impl State {
     }
 
     pub fn remove_window(&mut self, id: WindowId) {
+        if self.shell_windows.remove(&id).is_some() {
+            if self.shell_focus == Some(id) {
+                self.shell_focus = None;
+            }
+            if let Some(window) = self.windows.remove(&id) {
+                self.space.unmap_elem(&window);
+            }
+            self.unplaced.remove(&id);
+            self.snapshots.remove(&id);
+            self.needs_relayout = true;
+            return;
+        }
         let snapshot = self
             .take_snapshot(id)
             .or_else(|| self.snapshots.remove(&id));
@@ -520,7 +564,8 @@ impl State {
 
     pub fn relayout(&mut self) {
         self.needs_relayout = false;
-        let areas = self.output_areas();
+        self.arrange_layers();
+        let areas = self.working_areas();
         if areas.is_empty() {
             return;
         }
@@ -605,10 +650,18 @@ impl State {
             self.space.unmap_elem(&window);
         }
 
-        let target = focused
-            .and_then(|id| self.windows.get(&id))
-            .and_then(|w| w.toplevel())
-            .map(|t| t.wl_surface().clone());
+        self.map_shell_windows();
+        let window_surface = |id: WindowId| {
+            self.windows
+                .get(&id)
+                .and_then(|w| w.toplevel())
+                .map(|t| t.wl_surface().clone())
+        };
+        let target = self
+            .layer_focus
+            .clone()
+            .or_else(|| self.shell_focus.and_then(window_surface))
+            .or_else(|| focused.and_then(window_surface));
         let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
         if keyboard.current_focus() != target {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
@@ -627,17 +680,24 @@ impl State {
         }
     }
 
+    /// The surface under `pos`: panels and other top layers first, then windows, then the
+    /// desktop and other bottom layers.
     pub fn surface_under(
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.space
-            .element_under(pos)
-            .and_then(|(window, location)| {
-                window
-                    .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-                    .map(|(s, p)| (s, (p + location).to_f64()))
+        use smithay::wayland::shell::wlr_layer::Layer;
+        self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top])
+            .or_else(|| {
+                self.space
+                    .element_under(pos)
+                    .and_then(|(window, location)| {
+                        window
+                            .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                            .map(|(s, p)| (s, (p + location).to_f64()))
+                    })
             })
+            .or_else(|| self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background]))
     }
 
     pub fn run_action(&mut self, action: Action) {

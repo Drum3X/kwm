@@ -5,6 +5,8 @@ mod gestures;
 mod handlers;
 mod input;
 mod ipc;
+mod kde;
+mod layers;
 mod notice;
 mod outputs;
 mod render;

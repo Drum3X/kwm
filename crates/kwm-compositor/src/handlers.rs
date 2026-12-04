@@ -95,6 +95,8 @@ impl CompositorHandler for State {
             }
         }
 
+        self.layer_commit(surface);
+
         self.popups.commit(surface);
         if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface)
             && !popup.is_initial_configure_sent()
@@ -361,5 +363,30 @@ impl smithay::input::tablet::TabletSeatHandler for State {
         image: CursorImageStatus,
     ) {
         self.cursor_status = image;
+    }
+}
+
+impl smithay::wayland::xdg_activation::XdgActivationHandler for State {
+    fn activation_state(&mut self) -> &mut smithay::wayland::xdg_activation::XdgActivationState {
+        &mut self.xdg_activation_state
+    }
+
+    fn request_activation(
+        &mut self,
+        _token: smithay::wayland::xdg_activation::XdgActivationToken,
+        _token_data: smithay::wayland::xdg_activation::XdgActivationTokenData,
+        surface: WlSurface,
+    ) {
+        let Some((id, _)) = self.window_for_surface(&surface) else {
+            return;
+        };
+        if self.shell_windows.contains_key(&id) {
+            self.shell_focus = Some(id);
+        } else {
+            self.shell_focus = None;
+            self.layer_focus = None;
+            self.workspaces.focus_window(id);
+        }
+        self.needs_relayout = true;
     }
 }

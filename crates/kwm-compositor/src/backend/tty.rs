@@ -778,7 +778,7 @@ impl State {
             scale,
             banner.as_ref(),
             output.current_mode().map_or(0, |m| m.size.w),
-            Some(&output.name()),
+            Some(&output),
         ));
         let result = surface.drm_output.render_frame(
             &mut renderer,
@@ -850,6 +850,7 @@ impl State {
         for window in self.space.elements() {
             window.send_frame(&output, time, Some(frame), |_, _| Some(output.clone()));
         }
+        self.send_layer_frames(&output, Some(frame));
     }
 
     /// Takes a picture of a window with the renderer of the primary GPU.

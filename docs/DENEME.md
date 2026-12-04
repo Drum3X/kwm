@@ -501,6 +501,31 @@ Kontrol listesi:
 7. Mod+Ctrl+C: görünen sütunlar ortalanmalı.
 8. Mod+Shift+Home ve Mod+Shift+End: odaktaki sütun en başa ve en sona gitmeli.
 
+## Aşama 4: Plasma shell (devam ediyor)
+
+### 4.1: Panel ve masaüstü
+
+- kwm artık plasmashell'in istediği temel protokolleri sunuyor: paneller ve masaüstü için layer-shell, ekran sırası (`kde_output_order_v1`; bu olmadan plasmashell hiçbir şey çizmiyor), birincil ekran, Plasma'nın yüzey rolleri (`org_kde_plasma_shell`) ve pencere etkinleştirme (`xdg-activation`).
+- Masaüstü pencerelerin altında, paneller üstünde çizilir. Paneller ayarlarına göre alan ayırır: "her zaman görünür" bir panel pencerelerin kullanacağı alanı küçültür; "pencereler üstünü kaplayabilir" modundaki panel alan ayırmaz.
+- Takvim, sistem tepsisi ve uygulama başlatıcı gibi açılır pencereler (applet popup), bildirimler ve ekran üstü göstergeler düzene girmez: Plasma'nın istediği yerde, pencerelerin üstünde açılır.
+- Bir panele tıklayınca klavye ona geçer (örneğin başlatıcıda arama). Masaüstüne ya da bir pencereye tıklayınca açık popup kapanır.
+- Henüz yok: görev çubuğunda pencerelerin görünmesi (4.2), sanal masaüstleri ve Pager (4.3), Plasma kısayolları (4.4), otomatik gizlenen paneller ve SDDM oturumu (4.5).
+
+Plasma'nın içinde iç içe denemek için (gerçek masaüstün etkilenmez, ayarlarının kopyası kullanılır):
+
+```sh
+cd ~/Projects/kwm
+scripts/plasma-nested
+```
+
+Kontrol listesi:
+
+1. kwm penceresinde duvar kağıdın ve panelin görünmeli.
+2. Saate tıkla: takvim panelin üstünde açılmalı. Masaüstüne tıklayınca kapanmalı.
+3. Uygulama başlatıcıya tıkla, bir şey yaz: arama çalışmalı; listeden Konsole'u aç. Konsole düzene yerleşmeli.
+4. Sistem tepsisindeki ses ya da ağ simgesine tıkla: açılır pencere doğru yerde çıkmalı.
+5. kwm penceresini kapatınca hepsi kapanmalı.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

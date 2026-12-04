@@ -105,6 +105,8 @@ impl State {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         self.workspaces.set_screens(&names);
         self.needs_relayout = true;
+        self.arrange_layers();
+        self.send_output_order();
     }
 
     /// Each screen's name and logical area, in the order they were connected.
@@ -223,6 +225,42 @@ impl State {
             for (popup, _) in PopupManager::popups_for_surface(toplevel.wl_surface()) {
                 send(popup.wl_surface());
             }
+        }
+        for output in self.space.outputs() {
+            let (scale, transform) = (output.current_scale(), output.current_transform());
+            for layer in smithay::desktop::layer_map_for_output(output).layers() {
+                send_scale(layer.wl_surface(), scale, transform);
+                for (popup, _) in PopupManager::popups_for_surface(layer.wl_surface()) {
+                    send_scale(popup.wl_surface(), scale, transform);
+                }
+            }
+        }
+    }
+}
+
+fn send_scale(
+    surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    scale: Scale,
+    transform: Transform,
+) {
+    with_surface_tree_downward(
+        surface,
+        (),
+        |_, _, _| TraversalAction::DoChildren(()),
+        |surface, data, _| {
+            send_surface_state(surface, data, scale.integer_scale(), transform);
+            with_fractional_scale(data, |fs| fs.set_preferred_scale(scale.fractional_scale()));
+        },
+        |_, _, _| true,
+    );
+}
+
+impl State {
+    /// Frame callbacks for the layer surfaces of `output`, after drawing it.
+    pub fn send_layer_frames(&self, output: &Output, throttle: Option<std::time::Duration>) {
+        let time = self.start_time.elapsed();
+        for layer in smithay::desktop::layer_map_for_output(output).layers() {
+            layer.send_frame(output, time, throttle, |_, _| Some(output.clone()));
         }
     }
 }

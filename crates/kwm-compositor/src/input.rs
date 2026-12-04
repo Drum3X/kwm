@@ -291,7 +291,30 @@ impl State {
                 .space
                 .element_under(at)
                 .and_then(|(w, _)| State::window_id(w));
-            if let Some(id) = clicked {
+            let on_layer = self
+                .layer_surface_under(
+                    at,
+                    &[
+                        smithay::wayland::shell::wlr_layer::Layer::Overlay,
+                        smithay::wayland::shell::wlr_layer::Layer::Top,
+                    ],
+                )
+                .is_some();
+            let clicked = clicked.filter(|_| !on_layer);
+            if on_layer && self.focus_layer_under(at) {
+                // A panel or launcher was clicked.
+            } else if let Some(id) = clicked
+                && self.shell_windows.contains_key(&id)
+            {
+                self.shell_focus = Some(id);
+                self.layer_focus = None;
+                self.needs_relayout = true;
+            } else if let Some(id) = clicked {
+                if self.shell_focus.is_some() || self.layer_focus.is_some() {
+                    self.shell_focus = None;
+                    self.layer_focus = None;
+                    self.needs_relayout = true;
+                }
                 if self.workspaces.focused() != Some(id) {
                     self.workspaces.focus_window(id);
                     self.needs_relayout = true;
@@ -299,10 +322,19 @@ impl State {
                 if self.mod_held() && self.start_drag(id, button, at) {
                     return;
                 }
-            } else if let Some(screen) = self.output_at(at.x, at.y)
-                && self.workspaces.focus_screen(&screen)
-            {
-                self.needs_relayout = true;
+            } else {
+                // The desktop or an empty part of a screen: shell popups lose the keyboard.
+                if self.shell_focus.take().is_some() {
+                    self.needs_relayout = true;
+                }
+                if !self.focus_layer_under(at) && self.layer_focus.take().is_some() {
+                    self.needs_relayout = true;
+                }
+                if let Some(screen) = self.output_at(at.x, at.y)
+                    && self.workspaces.focus_screen(&screen)
+                {
+                    self.needs_relayout = true;
+                }
             }
         }
         pointer.button(

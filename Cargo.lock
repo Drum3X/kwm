@@ -1058,6 +1058,12 @@ dependencies = [
 [[package]]
 name = "kwm-kde"
 version = "0.0.1"
+dependencies = [
+ "bitflags",
+ "wayland-backend",
+ "wayland-scanner",
+ "wayland-server",
+]
 
 [[package]]
 name = "kwm-layout"

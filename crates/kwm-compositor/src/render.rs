@@ -50,12 +50,15 @@ pub fn output_elements<R>(
     output_scale: f64,
     notice: Option<&Banner>,
     output_width: i32,
-    output_name: Option<&str>,
+    output: Option<&Output>,
 ) -> Vec<OutputElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Texture + Send + 'static,
 {
+    use smithay::wayland::shell::wlr_layer::Layer;
+    let output_name = output.map(Output::name);
+    let output_name = output_name.as_deref();
     let scale = Scale::from(output_scale);
     let mut popups = Vec::new();
     if let Some((buffer, (w, _))) = notice {
@@ -152,7 +155,23 @@ where
             .map(|e| OutputElement::Window(RescaleRenderElement::from_element(e, origin, resize))),
         );
     }
+    if let Some(output) = output {
+        popups.extend(layer_elements(
+            renderer,
+            output,
+            &[Layer::Overlay, Layer::Top],
+            scale,
+        ));
+    }
     popups.extend(windows);
+    if let Some(output) = output {
+        popups.extend(layer_elements(
+            renderer,
+            output,
+            &[Layer::Bottom, Layer::Background],
+            scale,
+        ));
+    }
     popups
 }
 
@@ -252,7 +271,7 @@ where
         output.current_scale().fractional_scale(),
         banner,
         mode.size.w,
-        Some(&output.name()),
+        Some(output),
     );
     let mut framebuffer = renderer.bind(&mut buffer).context("binding the buffer")?;
     let mut tracker = OutputDamageTracker::new(
@@ -349,4 +368,56 @@ where
             }
         }
     }
+}
+
+/// The layer surfaces of `output` on `layers`, and their popups, front to back.
+fn layer_elements<R>(
+    renderer: &mut R,
+    output: &Output,
+    layers: &[smithay::wayland::shell::wlr_layer::Layer],
+    scale: Scale<f64>,
+) -> Vec<OutputElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Texture + Send + 'static,
+{
+    let map = smithay::desktop::layer_map_for_output(output);
+    let mut out = Vec::new();
+    for layer in layers {
+        for surface in map.layers_on(*layer).rev() {
+            let Some(geo) = map.layer_geometry(surface) else {
+                continue;
+            };
+            let at = geo.loc.to_physical_precise_round(scale);
+            let wl = surface.wl_surface();
+            for (popup, offset) in PopupManager::popups_for_surface(wl) {
+                let offset = (offset - popup.geometry().loc).to_physical_precise_round(scale);
+                out.extend(
+                    render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+                        renderer,
+                        popup.wl_surface(),
+                        at + offset,
+                        scale,
+                        1.0,
+                        Kind::Unspecified,
+                    )
+                    .into_iter()
+                    .map(OutputElement::Surface),
+                );
+            }
+            out.extend(
+                render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+                    renderer,
+                    wl,
+                    at,
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                )
+                .into_iter()
+                .map(OutputElement::Surface),
+            );
+        }
+    }
+    out
 }
