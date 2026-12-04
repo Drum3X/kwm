@@ -31,6 +31,7 @@ struct Sent {
     app_id: Option<String>,
     state: u32,
     geometry: Option<(i32, i32, i32, i32)>,
+    desktop: Option<String>,
 }
 
 #[derive(Default)]
@@ -129,6 +130,7 @@ impl State {
                 | VIRTUAL_DESKTOP_CHANGEABLE
                 | if active { ACTIVE } else { 0 },
             geometry,
+            desktop: self.desktop_of(id),
         }
     }
 
@@ -173,6 +175,14 @@ fn send_changes(handle: &OrgKdePlasmaWindow, old: &Sent, new: &Sent) {
     }
     if new.state != old.state {
         handle.state_changed(new.state);
+    }
+    if new.desktop != old.desktop && handle.version() >= 8 {
+        if let Some(d) = &old.desktop {
+            handle.virtual_desktop_left(d.clone());
+        }
+        if let Some(d) = &new.desktop {
+            handle.virtual_desktop_entered(d.clone());
+        }
     }
     if new.geometry != old.geometry
         && let Some((x, y, w, h)) = new.geometry
@@ -310,6 +320,13 @@ impl Dispatch2<OrgKdePlasmaWindow, State> for Handle {
                 if flags & ACTIVE != 0 && value & ACTIVE != 0 {
                     state.activate_from_task_manager(id);
                 }
+            }
+            Request::RequestEnterVirtualDesktop { id: desktop } => {
+                state.move_window_to_desktop(id, &desktop);
+            }
+            Request::RequestEnterNewVirtualDesktop => {
+                let desktop = state.add_desktop();
+                state.move_window_to_desktop(id, &desktop);
             }
             Request::Close => {
                 if let Some(t) = state.windows.get(&id).and_then(|w| w.toplevel()) {

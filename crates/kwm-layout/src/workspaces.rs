@@ -264,6 +264,38 @@ impl Workspaces {
         self.move_window(id, i, self.focused_screen)
     }
 
+    /// Moves a window to workspace `desk`, on the same screen; focus and view stay.
+    pub fn move_window_to_desk(&mut self, id: WindowId, desk: usize) -> bool {
+        let Some((_, s)) = self.home.get(&id).copied() else {
+            return false;
+        };
+        desk < self.desks.len() && self.move_window(id, desk, s)
+    }
+
+    /// Removes workspace `desk`; its windows go to the one before it (the next one for the
+    /// first), on the same screens. At least one workspace stays.
+    pub fn remove_desk(&mut self, desk: usize) -> bool {
+        if desk >= self.desks.len() || self.desks.len() < 2 {
+            return false;
+        }
+        let to = if desk == 0 { 1 } else { desk - 1 };
+        for s in 0..self.screens.len() {
+            for id in self.desks[desk][s].windows() {
+                self.move_window(id, to, s);
+            }
+        }
+        self.desks.remove(desk);
+        for (d, _) in self.home.values_mut() {
+            if *d > desk {
+                *d -= 1;
+            }
+        }
+        if self.active > desk || (self.active == desk && desk > 0) {
+            self.active -= 1;
+        }
+        true
+    }
+
     /// Makes `screen` the one that keyboard focus and new windows go to.
     pub fn focus_screen(&mut self, screen: &str) -> bool {
         match self.screen_index(screen) {
@@ -544,6 +576,29 @@ mod tests {
     }
 
     #[test]
+    fn windows_move_between_desks_and_desks_go_away() {
+        let mut w = ws(4);
+        w.add_window(WindowId(1));
+        w.add_window(WindowId(2));
+        assert!(w.move_window_to_desk(WindowId(2), 2));
+        assert_eq!(w.workspace_of(WindowId(2)), Some(2));
+        assert_eq!(w.focused(), Some(WindowId(1)));
+        assert!(!w.move_window_to_desk(WindowId(2), 9));
+        w.switch_to(Index(3));
+        assert!(w.remove_desk(2));
+        assert_eq!(w.count(), 3);
+        assert_eq!(w.workspace_of(WindowId(2)), Some(1));
+        assert_eq!(w.active(), 2);
+        assert!(w.remove_desk(0));
+        assert_eq!(w.workspace_of(WindowId(1)), Some(0));
+        assert_eq!(w.workspace_of(WindowId(2)), Some(0));
+        w.remove_desk(0);
+        assert!(!w.remove_desk(0));
+        assert_eq!(w.count(), 1);
+        assert_eq!(w.windows().len(), 2);
+    }
+
+    #[test]
     fn windows_come_back_when_their_screen_does() {
         let mut w = ws(2);
         w.set_screens(&["eDP-1", "HDMI-A-1"]);
@@ -585,6 +640,8 @@ mod tests {
         Screens(u8),
         FocusScreen(usize),
         MoveToScreen(usize),
+        RemoveDesk(usize),
+        MoveToDesk(usize, usize),
     }
 
     const NAMES: [&str; 3] = ["eDP-1", "HDMI-A-1", "DP-1"];
@@ -607,6 +664,8 @@ mod tests {
             1 => (0u8..8).prop_map(Op::Screens),
             1 => (0usize..3).prop_map(Op::FocusScreen),
             1 => (0usize..3).prop_map(Op::MoveToScreen),
+            1 => (0usize..4).prop_map(Op::RemoveDesk),
+            1 => (any::<usize>(), 0usize..4).prop_map(|(a, b)| Op::MoveToDesk(a, b)),
         ], 0..80)) {
             let mut w = ws(3);
             let mut live: Vec<WindowId> = Vec::new();
@@ -674,6 +733,15 @@ mod tests {
                         if w.move_focused_to_screen(NAMES[i]) {
                             prop_assert_eq!(w.screen_of(before.unwrap()), Some(NAMES[i]));
                             prop_assert_eq!(w.focused(), before);
+                        }
+                    }
+                    Op::RemoveDesk(d) => {
+                        w.remove_desk(d);
+                    }
+                    Op::MoveToDesk(i, d) if !live.is_empty() => {
+                        let id = live[i % live.len()];
+                        if w.move_window_to_desk(id, d) {
+                            prop_assert_eq!(w.workspace_of(id), Some(d));
                         }
                     }
                     _ => {}

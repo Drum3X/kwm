@@ -539,6 +539,23 @@ Kontrol listesi (Plasma'dayken `scripts/plasma-nested`; kwm Plasma'nın içinde 
 3. Dolphin'de başka bir klasöre geç: görev çubuğundaki başlık (üstüne gelince) değişmeli.
 4. Görev çubuğunda bir pencereye sağ tıklayıp "Kapat"ı seç: pencere kapanmalı ve görev çubuğundan kalkmalı.
 
+### 4.3: Sanal masaüstleri ve Pager
+
+- kwm'in çalışma alanları Plasma'ya sanal masaüstleri olarak görünür ("Desktop 1", "Desktop 2" ...). Pager hangi masaüstünde olduğunu ve her masaüstündeki pencereleri gösterir.
+- Pager'da bir masaüstüne tıklayınca kwm o çalışma alanına geçer (animasyonla). Mod+2 gibi kwm kısayollarıyla geçince Pager da güncellenir.
+- Pager'ın sağ tık menüsünden masaüstü eklenebilir ve silinebilir; silinen masaüstünün pencereleri bir öncekine geçer. (Ayar dosyası yeniden yüklenince sayı yine `[workspaces] count` olur.)
+- Görev çubuğu her pencerenin hangi masaüstünde olduğunu bilir: "yalnızca bu masaüstünün pencerelerini göster" ayarı çalışır, pencerenin sağ tık menüsünden başka masaüstüne taşınabilir.
+- Henüz yok: masaüstü adlarını değiştirmek ve Sistem Ayarları'ndaki sanal masaüstü sayfası (KWin'in DBus arayüzü, ileride).
+
+Kontrol listesi (Plasma'dayken `scripts/plasma-nested`; kwm Plasma'nın içinde pencere olarak açılır):
+
+1. Panelinde Pager yoksa: kwm penceresindeki panele sağ tıkla, "Pencere Öğeleri Ekle" (Add Widgets) ile "Pager"ı ekle. Bu yalnızca denemedeki kopyayı değiştirir, gerçek panelin aynı kalır.
+2. Pager 4 masaüstü göstermeli, 1'i etkin olmalı.
+3. Bir Konsole aç: Pager'da 1. masaüstünde küçük bir pencere çerçevesi görünmeli.
+4. Pager'da 3'e tıkla: kwm 3. çalışma alanına geçmeli, Pager'da 3 etkin olmalı.
+5. Alt+1 ile geri dön: Pager 1'i göstermeli.
+6. Görev çubuğunda Konsole'a sağ tıklayıp başka bir masaüstüne taşı: Konsole o çalışma alanına gitmeli.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

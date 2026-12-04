@@ -13,6 +13,7 @@ mod render;
 mod snapshot;
 mod spawn;
 mod state;
+mod virtual_desktops;
 mod window_management;
 mod xkb;
 mod xwayland;

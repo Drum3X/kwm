@@ -128,6 +128,7 @@ pub struct State {
     pub layer_focus: Option<WlSurface>,
     pub kde: crate::kde::KdeState,
     pub wm: crate::window_management::WindowManagement,
+    pub vd: crate::virtual_desktops::VirtualDesktops,
     /// Windows plasmashell gave a role (notifications, applet popups, OSDs): not tiled, kept
     /// where it put them, above the windows on every workspace.
     pub shell_windows: HashMap<WindowId, crate::kde::PlasmaRole>,
@@ -177,6 +178,7 @@ impl State {
             smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
         crate::kde::create_globals(&dh);
         crate::window_management::create_global(&dh);
+        crate::virtual_desktops::create_global(&dh);
         let _cursor_shape_state =
             smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
@@ -278,6 +280,7 @@ impl State {
             layer_focus: None,
             kde: crate::kde::KdeState::default(),
             wm: Default::default(),
+            vd: Default::default(),
             shell_windows: HashMap::new(),
             shell_focus: None,
             xdg_activation_state,
@@ -671,6 +674,7 @@ impl State {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
         }
         self.send_scales();
+        self.sync_virtual_desktops();
         self.update_task_managers();
     }
 
