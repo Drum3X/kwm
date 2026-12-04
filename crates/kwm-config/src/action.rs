@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use kwm_layout::{Command, Direction, LayoutKind};
+use kwm_layout::{Command, Direction, LayoutKind, WorkspaceTarget};
 
 /// Something a key binding or `kwm msg action` can do.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +59,28 @@ impl FromStr for Action {
             "toggle-split" => layout(Command::ToggleSplit),
             "next-layout" => layout(Command::CycleLayout(1)),
             "previous-layout" => layout(Command::CycleLayout(-1)),
+            "focus-workspace-next" => layout(Command::FocusWorkspace(WorkspaceTarget::Next)),
+            "focus-workspace-previous" => {
+                layout(Command::FocusWorkspace(WorkspaceTarget::Previous))
+            }
+            "move-to-workspace-next" => layout(Command::MoveToWorkspace(WorkspaceTarget::Next)),
+            "move-to-workspace-previous" => {
+                layout(Command::MoveToWorkspace(WorkspaceTarget::Previous))
+            }
+            "focus-workspace" | "move-to-workspace" => {
+                let n: usize = arg
+                    .ok_or_else(|| format!("{name} needs a workspace number such as 2"))?
+                    .parse()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .ok_or_else(|| format!("{name} needs a workspace number from 1 up"))?;
+                let t = WorkspaceTarget::Index(n - 1);
+                Ok(Action::Layout(if name == "focus-workspace" {
+                    Command::FocusWorkspace(t)
+                } else {
+                    Command::MoveToWorkspace(t)
+                }))
+            }
             "set-layout" => {
                 let kind: LayoutKind = arg.ok_or("set-layout needs a layout name")?.parse()?;
                 Ok(Action::Layout(Command::SetLayout(kind)))
@@ -92,6 +114,11 @@ impl fmt::Display for Action {
             Up => "up",
             Down => "down",
         };
+        let target = |t: &WorkspaceTarget| match t {
+            WorkspaceTarget::Index(i) => format!(" {}", i + 1),
+            WorkspaceTarget::Next => "-next".into(),
+            WorkspaceTarget::Previous => "-previous".into(),
+        };
         match self {
             Action::Spawn(argv) => write!(
                 f,
@@ -117,6 +144,8 @@ impl fmt::Display for Action {
                 Command::CycleLayout(_) => f.write_str("next-layout"),
                 Command::SetLayout(k) => write!(f, "set-layout {k}"),
                 Command::AdjustMasterCount(d) => write!(f, "master-count {d:+}"),
+                Command::FocusWorkspace(t) => write!(f, "focus-workspace{}", target(t)),
+                Command::MoveToWorkspace(t) => write!(f, "move-to-workspace{}", target(t)),
             },
         }
     }
@@ -150,6 +179,10 @@ mod tests {
             "set-layout monocle",
             "master-count +1",
             "master-count -1",
+            "focus-workspace 3",
+            "move-to-workspace 1",
+            "focus-workspace-next",
+            "move-to-workspace-previous",
         ] {
             let a: Action = s.parse().unwrap();
             let again: Action = a.to_string().parse().unwrap();
@@ -165,5 +198,8 @@ mod tests {
         assert!("set-layout".parse::<Action>().is_err());
         assert!("set-layout tabs".parse::<Action>().is_err());
         assert!("master-count 1.5".parse::<Action>().is_err());
+        assert!("focus-workspace 0".parse::<Action>().is_err());
+        assert!("move-to-workspace".parse::<Action>().is_err());
+        assert!("focus-workspace-next 2".parse::<Action>().is_err());
     }
 }

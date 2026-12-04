@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::Context;
 use kwm_config::{Action, Config, ModKey, Mods};
-use kwm_layout::{Layout, Placement, Rect, WindowId, Workspace};
+use kwm_layout::{Layout, Placement, Rect, WindowId, Workspaces};
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{
@@ -88,7 +88,9 @@ pub struct State {
     pub us_keymap: Option<xkb::Keymap>,
     pub chord_layout: Option<smithay::input::keyboard::Layout>,
 
-    pub layout: Workspace,
+    pub workspaces: Workspaces,
+    /// Last place each window had on screen, kept for windows on hidden workspaces.
+    pub last_rects: HashMap<WindowId, Rect>,
     pub windows: HashMap<WindowId, Window>,
     pub placements: Vec<Placement>,
     next_window_id: u64,
@@ -170,7 +172,12 @@ impl State {
 
         let ipc_path = crate::ipc::init(&loop_handle, &socket_name)?;
 
-        let layout = Workspace::new(config.default_layout, config.layout.clone());
+        let workspaces = Workspaces::new(
+            config.workspaces.count,
+            config.default_layout,
+            config.workspaces.layouts.clone(),
+            config.layout.clone(),
+        );
         let mut state = Self {
             start_time: Instant::now(),
             socket_name,
@@ -198,7 +205,8 @@ impl State {
             suppressed_keys: HashSet::new(),
             us_keymap: crate::input::us_keymap(),
             chord_layout: None,
-            layout,
+            workspaces,
+            last_rects: HashMap::new(),
             windows: HashMap::new(),
             placements: Vec::new(),
             next_window_id: 1,
@@ -257,7 +265,10 @@ impl State {
         };
         match Config::load(&path) {
             Ok(config) => {
-                self.layout.set_settings(config.layout.clone());
+                self.workspaces.set_settings(config.layout.clone());
+                self.workspaces
+                    .set_defaults(config.default_layout, config.workspaces.layouts.clone());
+                self.workspaces.set_count(config.workspaces.count);
                 self.config = config;
                 self.binds = self.resolve_binds();
                 self.needs_relayout = true;
@@ -272,7 +283,7 @@ impl State {
         self.next_window_id += 1;
         window.user_data().insert_if_missing(|| id);
         self.windows.insert(id, window);
-        self.layout.add_window(id);
+        self.workspaces.add_window(id);
         self.needs_relayout = true;
     }
 
@@ -280,7 +291,8 @@ impl State {
         if let Some(window) = self.windows.remove(&id) {
             self.space.unmap_elem(&window);
         }
-        self.layout.remove_window(id);
+        self.workspaces.remove_window(id);
+        self.last_rects.remove(&id);
         self.needs_relayout = true;
     }
 
@@ -311,12 +323,13 @@ impl State {
         let Some(area) = self.output_area() else {
             return;
         };
-        self.placements = self.layout.arrange(area);
-        let focused = self.layout.focused();
+        self.placements = self.workspaces.arrange(area);
+        let focused = self.workspaces.focused();
         for p in &self.placements {
             let Some(window) = self.windows.get(&p.id) else {
                 continue;
             };
+            self.last_rects.insert(p.id, p.rect);
             let (x0, y0) = (p.rect.x.round() as i32, p.rect.y.round() as i32);
             let x1 = p.rect.right().round() as i32;
             let y1 = p.rect.bottom().round() as i32;
@@ -339,6 +352,22 @@ impl State {
             } else {
                 self.space.unmap_elem(window);
             }
+        }
+
+        let shown: HashSet<WindowId> = self
+            .placements
+            .iter()
+            .filter(|p| p.visible)
+            .map(|p| p.id)
+            .collect();
+        let stale: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|w| State::window_id(w).is_none_or(|id| !shown.contains(&id)))
+            .cloned()
+            .collect();
+        for window in stale {
+            self.space.unmap_elem(&window);
         }
 
         let target = focused
@@ -380,7 +409,7 @@ impl State {
             Action::Spawn(argv) => self.spawn(&argv),
             Action::CloseWindow => {
                 if let Some(t) = self
-                    .layout
+                    .workspaces
                     .focused()
                     .and_then(|id| self.windows.get(&id))
                     .and_then(|w| w.toplevel())
@@ -391,49 +420,96 @@ impl State {
             Action::Quit => self.loop_signal.stop(),
             Action::ReloadConfig => self.reload_config(),
             Action::Layout(cmd) => {
-                if self.layout.apply(cmd) {
+                if self.workspaces.apply(cmd) {
                     self.needs_relayout = true;
                 }
             }
         }
     }
 
+    /// Windows of the active workspace in layout order, then those of the other workspaces.
     pub fn window_info(&self) -> Vec<kwm_ipc::WindowInfo> {
-        let focused = self.layout.focused();
-        self.placements
-            .iter()
-            .filter_map(|p| {
-                let window = self.windows.get(&p.id)?;
-                let (app_id, title) = window
-                    .toplevel()
-                    .map(|t| {
-                        with_states(t.wl_surface(), |states| {
-                            let data = states
-                                .data_map
-                                .get::<XdgToplevelSurfaceData>()?
-                                .lock()
-                                .ok()?;
-                            Some((data.app_id.clone(), data.title.clone()))
-                        })
-                        .unwrap_or_default()
-                    })
-                    .unwrap_or_default();
-                let loc = self
-                    .space
-                    .element_location(window)
-                    .unwrap_or_else(|| (p.rect.x.round() as i32, p.rect.y.round() as i32).into());
-                let size = window.geometry().size;
-                Some(kwm_ipc::WindowInfo {
-                    id: p.id.0,
-                    app_id,
-                    title,
-                    x: loc.x,
-                    y: loc.y,
-                    width: size.w,
-                    height: size.h,
-                    focused: Some(p.id) == focused,
-                    visible: p.visible,
+        let focused = self.workspaces.focused();
+        let active = self.workspaces.active();
+        let mut out: Vec<_> =
+            self.placements
+                .iter()
+                .filter_map(|p| {
+                    let window = self.windows.get(&p.id)?;
+                    let loc = self.space.element_location(window).unwrap_or_else(|| {
+                        (p.rect.x.round() as i32, p.rect.y.round() as i32).into()
+                    });
+                    Some(self.describe(p.id, window, loc, Some(p.id) == focused, p.visible, active))
                 })
+                .collect();
+        for i in (0..self.workspaces.count()).filter(|i| *i != active) {
+            let Some(ws) = self.workspaces.get(i) else {
+                continue;
+            };
+            for id in ws.windows() {
+                let Some(window) = self.windows.get(&id) else {
+                    continue;
+                };
+                let loc = self
+                    .last_rects
+                    .get(&id)
+                    .map(|r| (r.x.round() as i32, r.y.round() as i32).into())
+                    .unwrap_or_default();
+                out.push(self.describe(id, window, loc, false, false, i));
+            }
+        }
+        out
+    }
+
+    fn describe(
+        &self,
+        id: WindowId,
+        window: &Window,
+        loc: Point<i32, Logical>,
+        focused: bool,
+        visible: bool,
+        workspace: usize,
+    ) -> kwm_ipc::WindowInfo {
+        let (app_id, title) = window
+            .toplevel()
+            .map(|t| {
+                with_states(t.wl_surface(), |states| {
+                    let data = states
+                        .data_map
+                        .get::<XdgToplevelSurfaceData>()?
+                        .lock()
+                        .ok()?;
+                    Some((data.app_id.clone(), data.title.clone()))
+                })
+                .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        let size = window.geometry().size;
+        kwm_ipc::WindowInfo {
+            id: id.0,
+            app_id,
+            title,
+            x: loc.x,
+            y: loc.y,
+            width: size.w,
+            height: size.h,
+            focused,
+            visible,
+            workspace: workspace + 1,
+        }
+    }
+
+    pub fn workspace_info(&self) -> Vec<kwm_ipc::WorkspaceInfo> {
+        self.workspaces
+            .summary()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (kind, windows, focused))| kwm_ipc::WorkspaceInfo {
+                number: i + 1,
+                layout: kind.to_string(),
+                windows: windows.iter().map(|w| w.0).collect(),
+                focused_window: focused.map(|w| w.0),
+                active: i == self.workspaces.active(),
             })
             .collect()
     }

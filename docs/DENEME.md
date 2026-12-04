@@ -157,6 +157,39 @@ Kontrol listesi:
 5. Alt+[ ile alttaki pencereyi üstteki satıra kat; ikisi yan yana durmalı. Alt+] ile ayır.
 6. Alt+R ile satır yüksekliğini değiştir.
 
+### 2.3: Çalışma alanları
+
+kwm'in artık kendi çalışma alanları var; varsayılan 4 tane. Her birinin kendi pencereleri ve kendi layout'u olur, ekranda yalnızca etkin olan görünür. Plasma'nın sanal masaüstlerine bağlanması Aşama 4'te gelecek; şimdilik bunlar kwm'in içinde ayrı.
+
+| Tuş | Ne yapar |
+|---|---|
+| Alt+1 … Alt+9 | O numaralı çalışma alanına geçer (sayıdan fazlası bir şey yapmaz) |
+| Alt+Ctrl+1 … Alt+Ctrl+9 | Odaktaki pencereyi o çalışma alanına gönderir, sen yerinde kalırsın |
+| Alt+Page Down / Alt+Page Up | Sonraki / önceki çalışma alanı (başa ya da sona sarmaz) |
+| Alt+Ctrl+Page Down / Page Up | Odaktaki pencereyi sonraki / önceki çalışma alanına gönderir |
+
+Tablodaki Alt+Ctrl tuşları `docs/ic-ice.toml` ile geçerli; o dosya olmadan bunlar Alt+Shift'tir (Plasma'da Mod Super olunca Super+Shift).
+
+Ayarlarda sayıyı ve her çalışma alanının başlangıç layout'unu değiştirebilirsin:
+
+```toml
+[workspaces]
+count = 6
+layouts = ["scrolling", "master", "dwindle"]
+```
+
+Listede olmayanlar `[layout] default` ile başlar.
+
+Komut satırından: `kwm msg workspaces` çalışma alanlarını, layout'larını ve içindeki pencereleri gösterir (etkin olan ve odaktaki pencere `*` ile). `kwm msg windows` artık her pencerenin hangi çalışma alanında olduğunu da yazar (`ws2` gibi).
+
+Kontrol listesi:
+
+1. İki Konsole aç. Alt+2'ye bas; ekran boşalmalı.
+2. Burada bir Konsole aç, Alt+T ile master'a geç. Alt+1'e dönünce ilk iki pencere eski düzeninde durmalı; Alt+2'ye dönünce oradaki master'da kalmalı.
+3. Alt+2'deyken Alt+Ctrl+1'e bas; pencere gitmeli, ekran boşalmalı. Alt+1'de üç pencere görünmeli.
+4. Alt+Page Down / Page Up ile çalışma alanları arasında gez.
+5. Boş bir çalışma alanındayken yazı yaz; hiçbir pencereye gitmemeli. Geri dönünce odak eski pencerede olmalı.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

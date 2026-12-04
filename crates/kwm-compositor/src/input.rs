@@ -56,9 +56,9 @@ impl State {
                         .element_under(pointer.current_location())
                         .and_then(|(w, _)| State::window_id(w));
                     if let Some(id) = clicked
-                        && self.layout.focused() != Some(id)
+                        && self.workspaces.focused() != Some(id)
                     {
-                        self.layout.focus_window(id);
+                        self.workspaces.focus_window(id);
                         self.needs_relayout = true;
                     }
                 }

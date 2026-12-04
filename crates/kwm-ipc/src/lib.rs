@@ -19,6 +19,7 @@ pub enum Request {
     Version,
     Windows,
     Outputs,
+    Workspaces,
     /// An action in config syntax, e.g. `"focus-left"` or `"spawn foot"`.
     Action {
         action: String,
@@ -42,6 +43,7 @@ pub enum Reply {
     Version { version: String },
     Windows { windows: Vec<WindowInfo> },
     Outputs { outputs: Vec<OutputInfo> },
+    Workspaces { workspaces: Vec<WorkspaceInfo> },
     Error { message: String },
 }
 
@@ -57,6 +59,20 @@ pub struct WindowInfo {
     pub height: i32,
     pub focused: bool,
     pub visible: bool,
+    /// One-based workspace number.
+    #[serde(default)]
+    pub workspace: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceInfo {
+    /// One-based, as in `focus-workspace N`.
+    pub number: usize,
+    pub layout: String,
+    /// Window ids in layout order.
+    pub windows: Vec<u64>,
+    pub focused_window: Option<u64>,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

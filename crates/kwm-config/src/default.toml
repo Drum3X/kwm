@@ -27,6 +27,13 @@ default = "scrolling"
 master_ratio = 0.55
 master_count = 1
 
+[workspaces]
+# How many workspaces there are (1 to 20). Bindings for numbers past the count do nothing.
+count = 4
+# Starting layout of each workspace in order, e.g. ["scrolling", "master"]; the rest use
+# layout.default.
+layouts = []
+
 [binds]
 "Mod+Return" = "spawn konsole"
 "Mod+Q" = "close-window"
@@ -74,3 +81,27 @@ master_count = 1
 "Mod+I" = "master-count +1"
 "Mod+D" = "master-count -1"
 "Mod+E" = "toggle-split"
+
+# Workspaces. Mod+number shows a workspace, Mod+Shift+number sends the focused window there.
+"Mod+1" = "focus-workspace 1"
+"Mod+2" = "focus-workspace 2"
+"Mod+3" = "focus-workspace 3"
+"Mod+4" = "focus-workspace 4"
+"Mod+5" = "focus-workspace 5"
+"Mod+6" = "focus-workspace 6"
+"Mod+7" = "focus-workspace 7"
+"Mod+8" = "focus-workspace 8"
+"Mod+9" = "focus-workspace 9"
+"Mod+Shift+1" = "move-to-workspace 1"
+"Mod+Shift+2" = "move-to-workspace 2"
+"Mod+Shift+3" = "move-to-workspace 3"
+"Mod+Shift+4" = "move-to-workspace 4"
+"Mod+Shift+5" = "move-to-workspace 5"
+"Mod+Shift+6" = "move-to-workspace 6"
+"Mod+Shift+7" = "move-to-workspace 7"
+"Mod+Shift+8" = "move-to-workspace 8"
+"Mod+Shift+9" = "move-to-workspace 9"
+"Mod+Page_Down" = "focus-workspace-next"
+"Mod+Page_Up" = "focus-workspace-previous"
+"Mod+Shift+Page_Down" = "move-to-workspace-next"
+"Mod+Shift+Page_Up" = "move-to-workspace-previous"

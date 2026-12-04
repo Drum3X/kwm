@@ -346,6 +346,7 @@ fn bindings_work_from_the_keyboard_with_a_layout_toggle_option() {
     const KEY_T: u32 = 20;
     for (id, color) in [("red", "ff0000"), ("green", "00ff00")] {
         kwm.spawn_client(id, color);
+        kwm.wait_for_window(id);
     }
     kwm.expect_geometry("green", (644, 8, 628, 704));
 
@@ -388,4 +389,56 @@ fn dwindle_and_strip_with_real_clients() {
     kwm.expect_geometry("green", (8, 364, 628, 348));
     kwm.expect_geometry("blue", (644, 364, 628, 348));
     kwm.wait_for_pixels(&[((640, 180), RED), ((320, 540), GREEN), ((960, 540), BLUE)]);
+}
+
+#[test]
+fn workspaces_keep_their_windows_and_layouts() {
+    const META: u32 = 125;
+    const SHIFT: u32 = 42;
+    const KEY_1: u32 = 2;
+    const KEY_2: u32 = 3;
+    let kwm = Kwm::start(
+        "workspaces",
+        "[workspaces]\ncount = 3\nlayouts = [\"scrolling\", \"master\"]\n",
+    );
+    kwm.spawn_client("red", "ff0000");
+    kwm.wait_for_window("red");
+    kwm.spawn_client("green", "00ff00");
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+
+    kwm.chord(&[META, KEY_2]);
+    kwm.wait_for_pixels(&[((320, 360), CLEAR), ((960, 360), CLEAR)]);
+    let red = kwm.window("red");
+    assert!(!red.visible && red.workspace == 1, "{red:?}");
+    kwm.spawn_client("blue", "0000ff");
+    kwm.expect_geometry("blue", (8, 8, 1264, 704));
+    assert_eq!(kwm.window("blue").workspace, 2);
+    kwm.wait_for_pixels(&[((320, 360), BLUE), ((960, 360), BLUE)]);
+
+    kwm.chord(&[META, SHIFT, KEY_1]);
+    kwm.wait_for_pixels(&[((640, 360), CLEAR)]);
+    let Reply::Workspaces { workspaces } = kwm.send(Request::Workspaces) else {
+        panic!("no workspace list");
+    };
+    let summary: Vec<_> = workspaces
+        .iter()
+        .map(|w| (w.number, w.layout.as_str(), w.windows.len(), w.active))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (1, "scrolling", 3, false),
+            (2, "master", 0, true),
+            (3, "scrolling", 0, false)
+        ]
+    );
+
+    kwm.action("focus-workspace-previous");
+    let blue = kwm.window("blue");
+    assert!(
+        blue.visible && blue.focused && blue.workspace == 1,
+        "{blue:?}"
+    );
+    kwm.action("focus-workspace 9");
+    assert!(kwm.window("blue").focused);
 }

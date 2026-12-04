@@ -17,7 +17,15 @@ pub struct Config {
     pub layout: kwm_layout::Settings,
     /// Layout a new workspace starts with.
     pub default_layout: kwm_layout::LayoutKind,
+    pub workspaces: Workspaces,
     pub binds: Vec<Bind>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Workspaces {
+    pub count: usize,
+    /// Starting layout per workspace, in order; workspaces past the end use `layout.default`.
+    pub layouts: Vec<kwm_layout::LayoutKind>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +81,7 @@ struct RawConfig {
     mod_key: Option<String>,
     input: Option<RawInput>,
     layout: Option<RawLayout>,
+    workspaces: Option<RawWorkspaces>,
     binds: Option<BTreeMap<String, String>>,
 }
 
@@ -90,6 +99,13 @@ struct RawKeyboard {
     options: Option<String>,
     repeat_delay: Option<i32>,
     repeat_rate: Option<i32>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawWorkspaces {
+    count: Option<usize>,
+    layouts: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -207,6 +223,24 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         ));
     }
 
+    let bw = base.workspaces.unwrap_or_default();
+    let uw = user.workspaces.unwrap_or_default();
+    let count = uw.count.or(bw.count).unwrap_or(4);
+    if !(1..=20).contains(&count) {
+        return Err(Error("workspaces: count must be between 1 and 20".into()));
+    }
+    let layouts = uw
+        .layouts
+        .or(bw.layouts)
+        .unwrap_or_default()
+        .iter()
+        .map(|n| {
+            n.parse()
+                .map_err(|e| Error(format!("workspaces.layouts: {e}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let workspaces = Workspaces { count, layouts };
+
     let mut binds: BTreeMap<(Mods, String), Action> = BTreeMap::new();
     for (key, action) in base
         .binds
@@ -236,6 +270,7 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         keyboard,
         layout,
         default_layout,
+        workspaces,
         binds,
     })
 }
@@ -344,6 +379,17 @@ mod tests {
     }
 
     #[test]
+    fn nested_test_config_parses() {
+        let c = Config::parse(include_str!("../../../docs/ic-ice.toml")).unwrap();
+        let mods = Mods { ctrl: true, ..MOD };
+        assert_eq!(
+            bind(&c, mods, "2").map(ToString::to_string).as_deref(),
+            Some("move-to-workspace 2")
+        );
+        assert_eq!(bind(&c, Mods { shift: true, ..MOD }, "2"), None);
+    }
+
+    #[test]
     fn errors_are_reported() {
         assert!(Config::parse("nonsense = 1").is_err());
         assert!(Config::parse("[binds]\n\"Mod+Q\" = \"fly\"").is_err());
@@ -354,5 +400,12 @@ mod tests {
         let c = Config::parse("[layout]\ndefault = \"master\"").unwrap();
         assert_eq!(c.default_layout, kwm_layout::LayoutKind::Master);
         assert!(Config::parse("mod_key = \"shift\"").is_err());
+        assert!(Config::parse("[workspaces]\ncount = 0").is_err());
+        assert!(Config::parse("[workspaces]\nlayouts = [\"tabs\"]").is_err());
+        let c =
+            Config::parse("[workspaces]\ncount = 6\nlayouts = [\"master\", \"dwindle\"]").unwrap();
+        assert_eq!(c.workspaces.count, 6);
+        assert_eq!(c.workspaces.layouts[1], kwm_layout::LayoutKind::Dwindle);
+        assert_eq!(Config::default().workspaces.count, 4);
     }
 }

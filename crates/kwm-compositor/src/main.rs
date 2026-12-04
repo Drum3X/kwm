@@ -65,6 +65,7 @@ enum MsgCmd {
     Version,
     Windows,
     Outputs,
+    Workspaces,
     /// Run an action in config syntax, e.g. `kwm msg action focus-left`.
     Action {
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
@@ -105,6 +106,7 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
         MsgCmd::Version => Request::Version,
         MsgCmd::Windows => Request::Windows,
         MsgCmd::Outputs => Request::Outputs,
+        MsgCmd::Workspaces => Request::Workspaces,
         MsgCmd::Action { action } => Request::Action {
             action: action.join(" "),
         },
@@ -128,9 +130,10 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
         Reply::Windows { windows } => {
             for w in windows {
                 println!(
-                    "{}{} {} {:?} {}x{}+{}+{}{}",
+                    "{}{} ws{} {} {:?} {}x{}+{}+{}{}",
                     if w.focused { "*" } else { " " },
                     w.id,
+                    w.workspace,
                     w.app_id.as_deref().unwrap_or("-"),
                     w.title.as_deref().unwrap_or(""),
                     w.width,
@@ -144,6 +147,25 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
         Reply::Outputs { outputs } => {
             for o in outputs {
                 println!("{} {}x{} scale {}", o.name, o.width, o.height, o.scale);
+            }
+        }
+        Reply::Workspaces { workspaces } => {
+            for w in workspaces {
+                let ids: Vec<String> = w
+                    .windows
+                    .iter()
+                    .map(|id| match w.focused_window == Some(*id) {
+                        true => format!("*{id}"),
+                        false => id.to_string(),
+                    })
+                    .collect();
+                println!(
+                    "{}{} {} [{}]",
+                    if w.active { "*" } else { " " },
+                    w.number,
+                    w.layout,
+                    ids.join(" ")
+                );
             }
         }
         Reply::Error { message } => bail!(message),

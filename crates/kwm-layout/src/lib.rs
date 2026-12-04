@@ -10,6 +10,7 @@ pub mod monocle;
 pub mod scrolling;
 pub mod strip;
 pub mod workspace;
+pub mod workspaces;
 
 pub use dwindle::Dwindle;
 pub use geometry::{Rect, Width};
@@ -18,6 +19,7 @@ pub use monocle::Monocle;
 pub use scrolling::Scrolling;
 pub use strip::Strip;
 pub use workspace::{LayoutKind, Workspace};
+pub use workspaces::{WorkspaceTarget, Workspaces};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WindowId(pub u64);
@@ -55,6 +57,9 @@ pub enum Command {
     CycleLayout(isize),
     /// Dwindle layout: turns the split the focused window sits in by 90 degrees.
     ToggleSplit,
+    FocusWorkspace(WorkspaceTarget),
+    /// Sends the focused window to another workspace without following it.
+    MoveToWorkspace(WorkspaceTarget),
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -114,6 +114,9 @@ impl State {
                     windows: self.window_info(),
                 }
             }
+            Request::Workspaces => Reply::Workspaces {
+                workspaces: self.workspace_info(),
+            },
             Request::Outputs => Reply::Outputs {
                 outputs: self
                     .space
