@@ -95,7 +95,7 @@ Plasma bileşenleri KWin'le iki yoldan konuşuyor: Wayland protokolleri ve DBus.
 | Ekran ayarları (KScreen) | `kde_output_device_v2` ve `kde_output_management_v2` | 5 |
 | Girdi ayarları (fare, touchpad, klavye) | `org.kde.KWin.InputDevice` DBus | 5 |
 | Gece ışığı | `org.kde.KWin.NightLight` DBus ve gamma kontrolü | 5 |
-| Ekran paylaşımı ve kayıt (portal-kde) | `zkde_screencast_unstable_v1` ve PipeWire | 5 |
+| Ekran paylaşımı, kayıt ve görev çubuğundaki pencere önizlemeleri (portal-kde, libtaskmanager) | `zkde_screencast_unstable_v1` ve PipeWire | 5 |
 | Güç yönetimi (PowerDevil) | idle bildirimi ve `org_kde_kwin_dpms` | 6 |
 | Ekran kilidi | KScreenLocker kütüphanesini saran C++ yardımcı (`kwm-locker`) ve ayrıcalıklı Wayland bağlantısı; yedek olarak `ext-session-lock-v1` | 6 |
 | Blur, kontrast, gölge, slide | `org_kde_kwin_blur` ve benzerleri | 6 |
