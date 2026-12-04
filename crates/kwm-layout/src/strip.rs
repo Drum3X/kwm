@@ -62,7 +62,12 @@ impl Layout for Strip {
             Command::ConsumeOrExpel(Direction::Right | Direction::Down) => {
                 Command::ConsumeOrExpel(Direction::Right)
             }
-            Command::Resize { dx, dy } => Command::Resize { dx: dy, dy: dx },
+            Command::Resize { dx, dy, left, top } => Command::Resize {
+                dx: dy,
+                dy: dx,
+                left: top,
+                top: left,
+            },
             other => other,
         };
         self.inner.apply(cmd)
@@ -97,6 +102,38 @@ mod tests {
 
     fn rect(p: &[Placement], id: u64) -> Rect {
         p.iter().find(|p| p.id == WindowId(id)).unwrap().rect
+    }
+
+    #[test]
+    fn the_held_edge_follows_the_pointer_both_ways() {
+        let area = Rect::new(0.0, 0.0, 1000.0, 800.0);
+        let mut l = Strip::new(Settings::default());
+        l.add_window(WindowId(1));
+        l.add_window(WindowId(2));
+        let start = rect(&l.arrange(area), 2);
+        let mut last = start;
+        // Held by its top edge: up grows it, then back down shrinks it below where it began.
+        for dy in [-60.0, -60.0, 60.0, 60.0, 60.0] {
+            assert!(l.apply(Command::Resize {
+                dx: 0.0,
+                dy: -dy,
+                left: false,
+                top: true,
+            }));
+            let r = rect(&l.arrange(area), 2);
+            assert!(
+                (r.bottom() - start.bottom()).abs() < 1e-6,
+                "{r:?} vs {start:?}"
+            );
+            assert!(
+                (r.y - (last.y + dy)).abs() < 1.0,
+                "{r:?} after {dy} from {last:?}"
+            );
+            last = r;
+        }
+        // Any other command lets the view settle again.
+        l.apply(Command::FocusFirst);
+        assert_eq!(rect(&l.arrange(area), 1).y, 8.0);
     }
 
     #[test]

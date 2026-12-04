@@ -105,7 +105,12 @@ impl FromStr for Action {
                 let [dx, dy] = nums[..] else {
                     return Err("resize needs two numbers of pixels such as 40 0".into());
                 };
-                Ok(Action::Layout(Command::Resize { dx, dy }))
+                Ok(Action::Layout(Command::Resize {
+                    dx,
+                    dy,
+                    left: false,
+                    top: false,
+                }))
             }
             "adjust-width" => {
                 let delta: f64 = arg
@@ -158,7 +163,7 @@ impl fmt::Display for Action {
                 Command::CycleLayout(_) => f.write_str("next-layout"),
                 Command::SetLayout(k) => write!(f, "set-layout {k}"),
                 Command::AdjustMasterCount(d) => write!(f, "master-count {d:+}"),
-                Command::Resize { dx, dy } => write!(f, "resize {dx} {dy}"),
+                Command::Resize { dx, dy, .. } => write!(f, "resize {dx} {dy}"),
                 Command::ToggleFloating => f.write_str("toggle-floating"),
                 Command::SwitchFocusFloating => f.write_str("switch-focus-floating"),
                 Command::FocusWorkspace(t) => write!(f, "focus-workspace{}", target(t)),

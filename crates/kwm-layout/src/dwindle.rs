@@ -443,7 +443,7 @@ impl Layout for Dwindle {
                 }
                 split.ratio = next;
             }
-            Command::Resize { dx, dy } => return self.resize(dx, dy),
+            Command::Resize { dx, dy, .. } => return self.resize(dx, dy),
             Command::ToggleSplit => {
                 let Some((split, _)) = self.focused_parent() else {
                     return false;

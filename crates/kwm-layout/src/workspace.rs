@@ -583,6 +583,8 @@ mod tests {
             let grew = w.apply(Command::Resize {
                 dx: 100.0,
                 dy: 100.0,
+                left: false,
+                top: false,
             });
             let r2 = at(&w.arrange(area), 2);
             match kind {
@@ -644,7 +646,12 @@ mod tests {
             (-2i32..3).prop_map(Command::AdjustMasterCount),
             kind.prop_map(Command::SetLayout),
             (-1isize..2).prop_map(Command::CycleLayout),
-            (-300.0f64..300.0, -300.0f64..300.0).prop_map(|(dx, dy)| Command::Resize { dx, dy }),
+            (-300.0f64..300.0, -300.0f64..300.0).prop_map(|(dx, dy)| Command::Resize {
+                dx,
+                dy,
+                left: dx < 0.0,
+                top: dy > 0.0
+            }),
         ];
         prop_oneof![
             3 => Just(Op::Add),

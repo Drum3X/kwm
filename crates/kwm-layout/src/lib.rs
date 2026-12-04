@@ -66,9 +66,13 @@ pub enum Command {
     SwitchFocusFloating,
     /// Grows the focused window by this many logical pixels in each direction (negative
     /// shrinks), as far as the layout lets it. Mouse resizing sends this.
+    /// `left` and `top` say the window is held by its left or top edge, so the opposite edge
+    /// should stay where it is on screen where the layout can manage that.
     Resize {
         dx: f64,
         dy: f64,
+        left: bool,
+        top: bool,
     },
 }
 

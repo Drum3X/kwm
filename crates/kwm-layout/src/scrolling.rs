@@ -36,6 +36,9 @@ pub struct Scrolling {
     active: usize,
     /// Strip x coordinate shown at the left edge of the working area (inside the outer gap).
     view_offset: f64,
+    /// While a column is resized by its edge: the column, where its other edge sits on screen,
+    /// and whether that is its right edge. The view follows it until the next other command.
+    pin: Option<(usize, f64, bool)>,
     settings: Settings,
     /// Usable width from the last `arrange`, used to turn fixed widths into proportions.
     last_usable_width: f64,
@@ -47,6 +50,7 @@ impl Scrolling {
             columns: Vec::new(),
             active: 0,
             view_offset: 0.0,
+            pin: None,
             settings,
             last_usable_width: 0.0,
         }
@@ -99,6 +103,12 @@ impl Scrolling {
             return;
         }
         let xs = self.column_xs(usable);
+        if let Some((i, kept, right)) = self.pin
+            && let Some(&(cx, cw)) = xs.get(i)
+        {
+            self.view_offset = if right { cx + cw } else { cx } - kept;
+            return;
+        }
         let (last_x, last_w) = xs[xs.len() - 1];
         if last_x + last_w <= usable {
             self.view_offset = 0.0;
@@ -160,6 +170,7 @@ impl Scrolling {
 
 impl Layout for Scrolling {
     fn add_window(&mut self, id: WindowId) {
+        self.pin = None;
         let col = Column::new(id, self.settings.default_width);
         if self.columns.is_empty() {
             self.columns.push(col);
@@ -171,6 +182,7 @@ impl Layout for Scrolling {
     }
 
     fn remove_window(&mut self, id: WindowId) -> bool {
+        self.pin = None;
         let Some((c, i)) = self.find(id) else {
             return false;
         };
@@ -193,6 +205,7 @@ impl Layout for Scrolling {
     }
 
     fn focus_window(&mut self, id: WindowId) -> bool {
+        self.pin = None;
         let Some((c, i)) = self.find(id) else {
             return false;
         };
@@ -213,12 +226,18 @@ impl Layout for Scrolling {
             return false;
         }
         let n = self.columns.len();
-        if let Command::Resize { dx, .. } = cmd {
-            if dx == 0.0 || self.last_usable_width <= 0.0 {
+        if let Command::Resize { dx, left, .. } = cmd {
+            let usable = self.last_usable_width;
+            if dx == 0.0 || usable <= 0.0 {
                 return false;
             }
-            return self.apply(Command::AdjustWidth(dx / self.last_usable_width));
+            let (cx, cw) = self.column_xs(usable)[self.active];
+            let kept = if left { cx + cw } else { cx } - self.view_offset;
+            let changed = self.apply(Command::AdjustWidth(dx / usable));
+            self.pin = Some((self.active, kept, left));
+            return changed;
         }
+        self.pin = None;
         match cmd {
             Command::Focus(Direction::Left) if self.active > 0 => self.active -= 1,
             Command::Focus(Direction::Right) if self.active + 1 < n => self.active += 1,
@@ -339,6 +358,7 @@ impl Layout for Scrolling {
     }
 
     fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
+        self.pin = None;
         let find = |id: WindowId| {
             self.columns
                 .iter()
@@ -356,6 +376,7 @@ impl Layout for Scrolling {
         self.focus_window(a)
     }
     fn reorder(&mut self, order: &[WindowId]) {
+        self.pin = None;
         let focus = self.focused();
         let rank = crate::rank(order);
         for col in &mut self.columns {
