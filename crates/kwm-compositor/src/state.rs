@@ -82,8 +82,7 @@ pub struct State {
     pub backend: Backend,
 
     pub config: Config,
-    /// Config files in the order they are read, and whether each may be missing.
-    pub config_files: Vec<(PathBuf, bool)>,
+    pub config_path: Option<PathBuf>,
     pub binds: Vec<ResolvedBind>,
     /// Keys whose press triggered a binding; their release is not sent to clients.
     pub suppressed_keys: HashSet<u32>,
@@ -123,7 +122,7 @@ impl State {
         event_loop: &mut EventLoop<'static, State>,
         display: Display<State>,
         config: Config,
-        config_files: Vec<(PathBuf, bool)>,
+        config_path: Option<PathBuf>,
         backend_kind: BackendKind,
     ) -> anyhow::Result<Self> {
         let dh = display.handle();
@@ -209,7 +208,7 @@ impl State {
             backend_kind,
             backend: Backend::None,
             config,
-            config_files,
+            config_path,
             binds: Vec::new(),
             suppressed_keys: HashSet::new(),
             us_keymap: crate::input::us_keymap(),
@@ -276,7 +275,10 @@ impl State {
     }
 
     pub fn reload_config(&mut self) {
-        match crate::load_config(&self.config_files) {
+        let Some(path) = self.config_path.clone() else {
+            return;
+        };
+        match Config::load(&path) {
             Ok(config) => {
                 self.workspaces.set_settings(config.layout.clone());
                 self.workspaces

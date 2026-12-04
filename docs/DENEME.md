@@ -39,13 +39,9 @@ Fareyle bir pencereye tıklamak da o pencereyi odaklar.
 
 Alt+Shift ile başlayan kısayollar, Alt+Shift dil değiştirme ayarı açıkken de çalışır; kwm kendi içindeki dili kısayoldan sonra eski haline getirir. Ancak dışarıdaki Plasma da aynı tuşları gördüğü için onun dili her seferinde değişir. Bu yalnızca iç içe denemede olur; kwm tek başına oturum olduğunda değiştirici tuş Meta olacağı için çakışma kalmaz.
 
-Dışarıdaki dilin değişmesini istemiyorsan kwm'i şu ayar dosyasıyla başlat:
+Dışarıdaki dilin değişmemesi için `docs/ic-ice.toml` dosyasındaki kısayollar `~/.config/kwm/config.toml` dosyasına kopyalandı (2026-12-04); bu yüzden kwm'i yalnızca `scripts/run` ile başlatmak yeterli. `--config DOSYA` ile başlatırsan kwm `config.toml` yerine yalnızca o dosyayı okur.
 
-```sh
-scripts/run --config docs/ic-ice.toml
-```
-
-Bu dosya senin `~/.config/kwm/config.toml` dosyanın üstüne eklenir, onu devre dışı bırakmaz. Bu dosya Shift'li kısayolları Ctrl'li yapar: Alt+Ctrl+H / L sütunu sola / sağa, Alt+Ctrl+J / K pencereyi aşağı / yukarı taşır, Alt+Ctrl+Q kwm'i kapatır (Alt+Ctrl+E bilgisayarında çeviri kısayolu olduğu için Q seçildi). Diğer kısayollar aynı kalır.
+Bu ayarlar Shift'li kısayolları Ctrl'li yapar: Alt+Ctrl+H / L sütunu sola / sağa, Alt+Ctrl+J / K pencereyi aşağı / yukarı taşır, Alt+Ctrl+Q kwm'i kapatır (Alt+Ctrl+E bilgisayarında çeviri kısayolu olduğu için Q seçildi). Diğer kısayollar aynı kalır.
 
 ### Kontrol listesi
 
@@ -85,8 +81,6 @@ default_width = 0.66667
 "Mod+Return" = "none"
 ```
 
-`--config` ile verilen dosya bu dosyanın yerine geçmez, üstüne eklenir: önce varsayılanlar, sonra `~/.config/kwm/config.toml`, sonra `--config` dosyaları okunur. Aynı ayar birden fazla dosyada varsa sonraki geçerli olur; kısayollar ve kurallar birleşir. Yani `scripts/run --config docs/ic-ice.toml` ile başlatınca kendi ayarların da geçerlidir.
-
 ### Komut satırından yönetme
 
 kwm'in içinde açılan her programda `KWM_SOCKET` değişkeni tanımlıdır. Bu yüzden kwm içindeki bir Konsole'da şunlar çalışır:
@@ -99,7 +93,7 @@ kwm'in içinde açılan her programda `KWM_SOCKET` değişkeni tanımlıdır. Bu
 
 ## Aşama 2 (devam ediyor)
 
-Aşama 2 parça parça geliyor. Her parça eklenince burası güncellenir. Başlatma aynı: `scripts/run` ya da `scripts/run --config docs/ic-ice.toml`.
+Aşama 2 parça parça geliyor. Her parça eklenince burası güncellenir. Başlatma aynı: `scripts/run`.
 
 ### 2.1: Layout değiştirme, master ve monocle
 
@@ -172,7 +166,7 @@ kwm'in artık kendi çalışma alanları var; varsayılan 4 tane. Her birinin ke
 | Alt+Page Down / Alt+Page Up | Sonraki / önceki çalışma alanı (başa ya da sona sarmaz) |
 | Alt+Ctrl+Page Down / Page Up | Odaktaki pencereyi sonraki / önceki çalışma alanına gönderir |
 
-Tablodaki Alt+Ctrl tuşları `docs/ic-ice.toml` ile geçerli; o dosya olmadan bunlar Alt+Shift'tir (Plasma'da Mod Super olunca Super+Shift).
+Tablodaki Alt+Ctrl tuşları `config.toml` dosyana taşınan ayarlarla geçerli; onlar olmadan bunlar Alt+Shift'tir (Plasma'da Mod Super olunca Super+Shift).
 
 Ayarlarda sayıyı ve her çalışma alanının başlangıç layout'unu değiştirebilirsin:
 
@@ -247,7 +241,7 @@ Kontrol listesi:
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:
 
 ```sh
-RUST_LOG=kwm=debug scripts/run --config docs/ic-ice.toml 2>&1 | tee /tmp/kwm.log
+RUST_LOG=kwm=debug scripts/run 2>&1 | tee /tmp/kwm.log
 ```
 
 Sorunu yaşadıktan sonra kwm'i kapatıp Claude'a `/tmp/kwm.log` dosyasına bakmasını söylemen yeterli.
