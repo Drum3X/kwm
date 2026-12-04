@@ -1,11 +1,13 @@
 //! Config file, schema and defaults.
 
 mod action;
+mod anim;
 mod rule;
 
 use std::{collections::BTreeMap, fmt, path::Path};
 
 pub use action::Action;
+pub use anim::{Anim, Animations, Style};
 pub use rule::{Rule, WindowSettings, settings_for};
 use serde::Deserialize;
 
@@ -23,14 +25,6 @@ pub struct Config {
     pub rules: Vec<Rule>,
     pub animations: Animations,
     pub binds: Vec<Bind>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Animations {
-    pub enabled: bool,
-    /// Animations take this many times longer; for looking at them closely.
-    pub slowdown: f64,
-    pub spring: kwm_anim::SpringParams,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +89,7 @@ struct RawConfig {
     layout: Option<RawLayout>,
     workspaces: Option<RawWorkspaces>,
     rules: Option<Vec<rule::RawRule>>,
-    animations: Option<RawAnimations>,
+    animations: Option<anim::RawAnimations>,
     binds: Option<BTreeMap<String, String>>,
 }
 
@@ -113,15 +107,6 @@ struct RawKeyboard {
     options: Option<String>,
     repeat_delay: Option<i32>,
     repeat_rate: Option<i32>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct RawAnimations {
-    enabled: Option<bool>,
-    slowdown: Option<f64>,
-    stiffness: Option<f64>,
-    damping_ratio: Option<f64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -264,31 +249,10 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         .collect::<Result<Vec<_>, _>>()?;
     let workspaces = Workspaces { count, layouts };
 
-    let ba = base.animations.unwrap_or_default();
-    let ua = user.animations.unwrap_or_default();
-    let spring_default = kwm_anim::SpringParams::default();
-    let animations = Animations {
-        enabled: ua.enabled.or(ba.enabled).unwrap_or(true),
-        slowdown: ua.slowdown.or(ba.slowdown).unwrap_or(1.0),
-        spring: kwm_anim::SpringParams {
-            stiffness: ua
-                .stiffness
-                .or(ba.stiffness)
-                .unwrap_or(spring_default.stiffness),
-            damping_ratio: ua
-                .damping_ratio
-                .or(ba.damping_ratio)
-                .unwrap_or(spring_default.damping_ratio),
-        },
-    };
-    if animations.slowdown <= 0.0
-        || animations.spring.stiffness <= 0.0
-        || animations.spring.damping_ratio <= 0.0
-    {
-        return Err(Error(
-            "animations: slowdown, stiffness and damping_ratio must be above 0".into(),
-        ));
-    }
+    let animations = anim::merge(
+        base.animations.unwrap_or_default(),
+        user.animations.unwrap_or_default(),
+    )?;
 
     let rules = base
         .rules
@@ -483,6 +447,74 @@ mod tests {
     }
 
     #[test]
+    fn animations_per_kind() {
+        use kwm_anim::{Curve, Motion};
+        let d = Config::default().animations;
+        assert_eq!(d.window_open.style, Style::Popin);
+        assert_eq!(d.workspace_switch.style, Style::Slide);
+        assert!(matches!(d.window_movement.motion, Motion::Spring(_)));
+        let c = Config::parse(
+            r#"
+            [animations]
+            enabled = false
+            [animations.window_open]
+            style = "slide"
+            duration_ms = 300
+            curve = "cubic-bezier 0.05 0.9 0.1 1.05"
+            [animations.window_movement]
+            spring = { stiffness = 300 }
+            [animations.workspace_switch]
+            style = "fade"
+            off = true
+            "#,
+        )
+        .unwrap();
+        let a = c.animations;
+        assert!(!a.enabled);
+        assert_eq!(a.window_open.style, Style::Slide);
+        assert_eq!(
+            a.window_open.motion,
+            Motion::Easing {
+                duration: std::time::Duration::from_millis(300),
+                curve: Curve::CubicBezier(0.05, 0.9, 0.1, 1.05)
+            }
+        );
+        let Motion::Spring(s) = a.window_movement.motion else {
+            panic!("movement should be a spring");
+        };
+        assert_eq!((s.stiffness, s.damping_ratio), (300.0, 1.0));
+        assert!(a.workspace_switch.off);
+        assert_eq!(a.window_close, d.window_close);
+
+        // Only the duration given: the built-in curve stays.
+        let c = Config::parse("[animations.window_close]\nduration_ms = 500").unwrap();
+        let Motion::Easing { duration, curve } = c.animations.window_close.motion else {
+            panic!("close should be an easing");
+        };
+        let Motion::Easing {
+            curve: default_curve,
+            ..
+        } = d.window_close.motion
+        else {
+            panic!("close should be an easing");
+        };
+        assert_eq!((duration.as_millis(), curve), (500, default_curve));
+
+        for bad in [
+            "[animations.window_open]\nstyle = \"gnomed\"",
+            "[animations.window_movement]\nstyle = \"fade\"",
+            "[animations.workspace_switch]\nstyle = \"popin\"",
+            "[animations.window_open]\ncurve = \"bounce\"",
+            "[animations.window_open]\nduration_ms = 100\nspring = { stiffness = 5 }",
+            "[animations.window_open]\nscale = 0",
+            "[animations.window_resize]\nspring = { damping_ratio = 0 }",
+            "[animations]\nstiffness = 800",
+        ] {
+            assert!(Config::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn errors_are_reported() {
         assert!(Config::parse("nonsense = 1").is_err());
         assert!(Config::parse("[binds]\n\"Mod+Q\" = \"fly\"").is_err());
@@ -502,8 +534,5 @@ mod tests {
         assert_eq!(Config::default().workspaces.count, 4);
         assert!(Config::default().animations.enabled);
         assert!(Config::parse("[animations]\nslowdown = 0").is_err());
-        let c = Config::parse("[animations]\nenabled = false\nstiffness = 300").unwrap();
-        assert!(!c.animations.enabled);
-        assert_eq!(c.animations.spring.stiffness, 300.0);
     }
 }

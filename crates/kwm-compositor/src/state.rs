@@ -100,7 +100,10 @@ pub struct State {
     pub awaiting_size: HashSet<WindowId>,
     pub drag: Option<crate::input::Drag>,
     pub anims: HashMap<WindowId, crate::anim::WindowAnim>,
-    pub workspace_slide: Option<crate::anim::WorkspaceSlide>,
+    pub workspace_switch: Option<crate::anim::WorkspaceSwitch>,
+    pub closing: Vec<crate::anim::Closing>,
+    /// The last picture of each window on screen, for the closing animation.
+    pub snapshots: HashMap<WindowId, crate::snapshot::Snapshot>,
     /// When the animation clock last restarted, and its reading then.
     pub anim_epoch: (Instant, std::time::Duration),
     pub windows: HashMap<WindowId, Window>,
@@ -223,7 +226,9 @@ impl State {
             awaiting_size: HashSet::new(),
             drag: None,
             anims: HashMap::new(),
-            workspace_slide: None,
+            workspace_switch: None,
+            closing: Vec::new(),
+            snapshots: HashMap::new(),
             anim_epoch: (Instant::now(), std::time::Duration::ZERO),
             windows: HashMap::new(),
             placements: Vec::new(),
@@ -367,6 +372,12 @@ impl State {
     }
 
     pub fn remove_window(&mut self, id: WindowId) {
+        let snapshot = self
+            .take_snapshot(id)
+            .or_else(|| self.snapshots.remove(&id));
+        self.snapshots.remove(&id);
+        tracing::debug!(?id, snapshot = snapshot.is_some(), "window closed");
+        self.start_close_animation(id, snapshot);
         if let Some(window) = self.windows.remove(&id) {
             self.space.unmap_elem(&window);
         }
@@ -376,6 +387,30 @@ impl State {
         self.workspaces.remove_window(id);
         self.last_rects.remove(&id);
         self.needs_relayout = true;
+    }
+
+    pub fn take_snapshot(&mut self, id: WindowId) -> Option<crate::snapshot::Snapshot> {
+        let window = self.windows.get(&id)?;
+        let surface = window.toplevel()?.wl_surface().clone();
+        let geometry = window.geometry();
+        match &mut self.backend {
+            Backend::Headless(data) => crate::snapshot::take(&data.renderer, &surface, geometry),
+            Backend::Winit(data) => {
+                crate::snapshot::take(data.backend.renderer(), &surface, geometry)
+            }
+            Backend::None => None,
+        }
+    }
+
+    /// Keeps the picture each window on screen was just drawn with, so a window that closes,
+    /// however it closes, can still be animated away.
+    pub fn refresh_snapshots(&mut self) {
+        let ids: Vec<WindowId> = self.space.elements().filter_map(State::window_id).collect();
+        for id in ids {
+            if let Some(snapshot) = self.take_snapshot(id) {
+                self.snapshots.insert(id, snapshot);
+            }
+        }
     }
 
     pub fn window_id(window: &Window) -> Option<WindowId> {
@@ -540,7 +575,7 @@ impl State {
                     self.needs_relayout = true;
                     let after = self.workspaces.active();
                     if after != before {
-                        self.start_workspace_slide(before, after);
+                        self.start_workspace_switch(before, after);
                     }
                 }
             }

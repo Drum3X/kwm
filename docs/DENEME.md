@@ -278,33 +278,64 @@ Kontrol listesi:
 
 ### 2.6: Animasyonlar
 
-Pencereler artık yerlerine yay fiziğiyle (niri'deki gibi) süzülerek gidiyor:
+Pencereler yerlerine niri'deki gibi süzülerek gidiyor ve her animasyon türü ayrı ayarlanabiliyor:
 
 - Taşıma, boyut değiştirme, kaydırma ve layout geçişlerinde pencereler eski yerinden yenisine akar. Hareket sürerken yeni bir komut gelirse pencere durmadan yeni hedefe döner.
-- Çalışma alanı değiştirince ekran yana kayar: büyük numaraya giderken yenisi sağdan gelir.
-- Yeni açılan pencere soluktan belirip hafifçe büyüyerek yerine oturur.
+- Yeni pencere açılırken ve kapanırken animasyon var. Kapanan pencere son görüntüsüyle oynatılır.
+- Çalışma alanı değiştirince ekran yana kayar (ya da ayara göre dikey kayar veya solarak geçer).
 - Boyut değişirken program yeni boyuta yetişene kadar görüntüsü ölçeklenir.
 - Fareyle sürüklerken pencereler animasyonsuz, doğrudan farenin altında kalır.
 
-Ayarlar:
+Ayarlar `~/.config/kwm/config.toml` içinde `[animations]` altında. Tamamı ve açıklamaları için: `crates/kwm-config/src/default.toml`.
 
 ```toml
 [animations]
-enabled = true       # false: her şey anında
-stiffness = 800      # büyüdükçe hızlanır
-damping_ratio = 1.0  # 1'in altında yaylanır, hedefi biraz geçip geri gelir
-slowdown = 1.0       # animasyonları bu kadar kat yavaşlatır; yakından bakmak için 10 dene
+enabled = true     # false: hepsi kapalı, her şey anında
+slowdown = 1.0     # hepsini bu kadar kat yavaşlatır; yakından bakmak için 10
+
+# Her bölüm: off = true ile kapanır; hareket ya yaydır ya süre + eğri.
+[animations.window_open]
+style = "popin"    # fade, popin (büyüyerek belirir), slide (en yakın kenardan kayar)
+scale = 0.9        # popin'de başlangıç boyutu
+duration_ms = 150
+curve = "ease-out-expo"   # linear, ease-out-quad, ease-out-cubic, ease-out-expo,
+                          # ya da kendi eğrin: "cubic-bezier 0.05 0.9 0.1 1.05"
+
+[animations.window_close]
+style = "popin"
+duration_ms = 150
+curve = "ease-out-quad"
+
+[animations.window_movement]
+spring = { stiffness = 800, damping_ratio = 1.0 }   # damping_ratio < 1: yaylanır
+
+[animations.window_resize]
+spring = { stiffness = 800, damping_ratio = 1.0 }
+
+[animations.workspace_switch]
+style = "slide"    # slide, slide-vertical, fade
+spring = { stiffness = 1000, damping_ratio = 1.0 }
 ```
 
-Henüz olmayanlar: pencere kapanırken animasyon yok, kapanan pencere hemen kaybolur. Touchpad jestleri iç içe denemede gelmediği için Aşama 3'e (gerçek donanım) kaldı.
+Bir bölümde yalnızca değiştirmek istediğini yazman yeterli; yazmadıkların varsayılanda kalır. Aynı bölümde hem `spring` hem `duration_ms`/`curve` verilemez.
+
+Kendi shader'ınla animasyon yazmak (niri'deki gibi) Aşama 6'da gelecek. Touchpad jestleri Aşama 3'te (gerçek donanım).
 
 Kontrol listesi:
 
-1. Üç Konsole aç; her biri soluktan belirerek açılmalı.
-2. Alt+Ctrl+H/L ile pencere taşı, Alt+R ile genişlik değiştir, Alt+T / Alt+S ile layout değiştir; pencereler zıplamadan akmalı.
-3. Alt+1 / Alt+2 arasında geç; ekran yana kaymalı.
-4. Ayar dosyana `[animations]` altına `slowdown = 10` yaz, kwm'i yeniden başlat ve aynı şeyleri yavaş çekimde izle. Takılan ya da yanlış yerden başlayan bir hareket görürsen söyle.
-5. `enabled = false` ile her şeyin eskisi gibi anında olduğunu kontrol et.
+1. Birkaç Konsole aç ve kapat; açılırken büyüyerek belirmeli, kapanırken küçülerek solmalı.
+2. Pencere taşı, genişlik ve layout değiştir; pencereler zıplamadan akmalı. Alt+1 / Alt+2 ile ekran yana kaymalı.
+3. Ayar dosyana şunu ekle, kwm'i yeniden başlat ve dene:
+   ```toml
+   [animations.window_open]
+   style = "slide"
+   [animations.workspace_switch]
+   style = "slide-vertical"
+   [animations.window_movement]
+   spring = { stiffness = 400, damping_ratio = 0.6 }
+   ```
+   Pencereler kenardan kayarak açılmalı, çalışma alanı dikey kaymalı, taşınan pencereler hedefi biraz geçip geri gelmeli (yaylanma).
+4. `slowdown = 10` ile yavaş çekimde bak; takılan ya da yanlış yerden başlayan bir hareket görürsen söyle.
 
 ## Bir sorun görünce
 

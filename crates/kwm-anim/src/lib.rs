@@ -1,9 +1,10 @@
-//! Spring animations from layout targets to on-screen positions.
+//! Animations from layout targets to on-screen positions: springs, or a fixed duration along an
+//! easing curve, as in niri.
 //!
 //! Time is a [`Duration`] on any clock the caller keeps; nothing here reads the system time,
 //! so animations are deterministic in tests.
 
-use std::time::Duration;
+use std::{fmt, str::FromStr, time::Duration};
 
 /// Shape of a spring. The defaults are niri's for window movement: critically damped, so it
 /// arrives as fast as it can without overshooting.
@@ -22,7 +23,121 @@ impl Default for SpringParams {
     }
 }
 
-/// Close enough to call an animation finished, in the animated unit (logical pixels).
+/// How progress over a fixed duration turns into distance covered.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Curve {
+    Linear,
+    EaseOutQuad,
+    EaseOutCubic,
+    EaseOutExpo,
+    /// CSS-style cubic Bézier through (0,0), (x1,y1), (x2,y2), (1,1).
+    CubicBezier(f64, f64, f64, f64),
+}
+
+impl Curve {
+    /// Share of the distance covered after share `x` of the time.
+    pub fn at(self, x: f64) -> f64 {
+        if x <= 0.0 {
+            return 0.0;
+        }
+        if x >= 1.0 {
+            return 1.0;
+        }
+        match self {
+            Curve::Linear => x,
+            Curve::EaseOutQuad => 1.0 - (1.0 - x).powi(2),
+            Curve::EaseOutCubic => 1.0 - (1.0 - x).powi(3),
+            Curve::EaseOutExpo => {
+                if x >= 1.0 {
+                    1.0
+                } else {
+                    1.0 - 2f64.powf(-10.0 * x)
+                }
+            }
+            Curve::CubicBezier(x1, y1, x2, y2) => {
+                let b = |t: f64, p1: f64, p2: f64| {
+                    let u = 1.0 - t;
+                    3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
+                };
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..60 {
+                    let mid = (lo + hi) / 2.0;
+                    if b(mid, x1, x2) < x {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                b((lo + hi) / 2.0, y1, y2)
+            }
+        }
+    }
+}
+
+impl FromStr for Curve {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let mut words = s.split_whitespace();
+        let curve = match words.next() {
+            Some("linear") => Curve::Linear,
+            Some("ease-out-quad") => Curve::EaseOutQuad,
+            Some("ease-out-cubic") => Curve::EaseOutCubic,
+            Some("ease-out-expo") => Curve::EaseOutExpo,
+            Some("cubic-bezier") => {
+                let n: Vec<f64> = words
+                    .by_ref()
+                    .map(str::parse)
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| format!("{s:?}: cubic-bezier takes four numbers"))?;
+                let [x1, y1, x2, y2] = n[..] else {
+                    return Err(format!("{s:?}: cubic-bezier takes four numbers"));
+                };
+                if !(0.0..=1.0).contains(&x1) || !(0.0..=1.0).contains(&x2) {
+                    return Err(format!("{s:?}: the x values must be between 0 and 1"));
+                }
+                Curve::CubicBezier(x1, y1, x2, y2)
+            }
+            _ => {
+                return Err(format!(
+                    "unknown curve {s:?}; known: linear, ease-out-quad, ease-out-cubic, \
+                     ease-out-expo, cubic-bezier X1 Y1 X2 Y2"
+                ));
+            }
+        };
+        if words.next().is_some() {
+            return Err(format!("{s:?}: too many values"));
+        }
+        Ok(curve)
+    }
+}
+
+impl fmt::Display for Curve {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Curve::Linear => f.write_str("linear"),
+            Curve::EaseOutQuad => f.write_str("ease-out-quad"),
+            Curve::EaseOutCubic => f.write_str("ease-out-cubic"),
+            Curve::EaseOutExpo => f.write_str("ease-out-expo"),
+            Curve::CubicBezier(a, b, c, d) => write!(f, "cubic-bezier {a} {b} {c} {d}"),
+        }
+    }
+}
+
+/// How a value travels to a new target.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Motion {
+    Spring(SpringParams),
+    Easing { duration: Duration, curve: Curve },
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Motion::Spring(SpringParams::default())
+    }
+}
+
+/// Close enough to call a spring finished, in the animated unit (logical pixels).
 const DONE_DISTANCE: f64 = 0.1;
 const DONE_SPEED: f64 = 1.0;
 
@@ -72,23 +187,24 @@ impl Spring {
     }
 }
 
-/// A value moving towards its target. Changing the target keeps the current position and
-/// speed, so motion never jumps.
+/// A value moving towards its target. Changing the target starts from where the value is, and
+/// a spring also keeps its speed, so motion never jumps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Animated {
-    spring: Spring,
+    from: f64,
+    to: f64,
+    velocity: f64,
+    motion: Motion,
     start: Duration,
 }
 
 impl Animated {
     pub fn new(value: f64) -> Self {
         Self {
-            spring: Spring {
-                from: value,
-                to: value,
-                velocity: 0.0,
-                params: SpringParams::default(),
-            },
+            from: value,
+            to: value,
+            velocity: 0.0,
+            motion: Motion::default(),
             start: Duration::ZERO,
         }
     }
@@ -97,41 +213,77 @@ impl Animated {
         now.saturating_sub(self.start).as_secs_f64()
     }
 
+    fn spring(&self, params: SpringParams) -> Spring {
+        Spring {
+            from: self.from,
+            to: self.to,
+            velocity: self.velocity,
+            params,
+        }
+    }
+
+    /// Position and speed at `now`, before snapping to the target when done.
+    fn state(&self, now: Duration) -> (f64, f64) {
+        let t = self.elapsed(now);
+        match self.motion {
+            Motion::Spring(p) => {
+                let s = self.spring(p);
+                (s.value_at(t), s.velocity_at(t))
+            }
+            Motion::Easing { duration, curve } => {
+                let d = duration.as_secs_f64();
+                if d <= 0.0 || t >= d {
+                    return (self.to, 0.0);
+                }
+                let x = t / d;
+                let h = 1e-4;
+                let slope = (curve.at(x + h) - curve.at(x)) / h;
+                (
+                    self.from + (self.to - self.from) * curve.at(x),
+                    (self.to - self.from) * slope / d,
+                )
+            }
+        }
+    }
+
     pub fn value(&self, now: Duration) -> f64 {
         if self.is_done(now) {
-            return self.spring.to;
+            return self.to;
         }
-        self.spring.value_at(self.elapsed(now))
+        self.state(now).0
     }
 
     pub fn target(&self) -> f64 {
-        self.spring.to
+        self.to
     }
 
     pub fn is_done(&self, now: Duration) -> bool {
-        let t = self.elapsed(now);
-        (self.spring.value_at(t) - self.spring.to).abs() < DONE_DISTANCE
-            && self.spring.velocity_at(t).abs() < DONE_SPEED
+        match self.motion {
+            Motion::Spring(_) => {
+                let (x, v) = self.state(now);
+                (x - self.to).abs() < DONE_DISTANCE && v.abs() < DONE_SPEED
+            }
+            Motion::Easing { duration, .. } => self.elapsed(now) >= duration.as_secs_f64(),
+        }
     }
 
-    /// Heads for `to` from wherever the value is at `now`, at the speed it has there.
-    pub fn set_target(&mut self, to: f64, now: Duration, params: SpringParams) {
-        if to == self.spring.to && params == self.spring.params {
+    /// Heads for `to` from wherever the value is at `now`.
+    pub fn set_target(&mut self, to: f64, now: Duration, motion: Motion) {
+        if to == self.to && motion == self.motion {
             return;
         }
         let (from, velocity) = if self.is_done(now) {
-            (self.spring.to, 0.0)
+            (self.to, 0.0)
         } else {
-            let t = self.elapsed(now);
-            (self.spring.value_at(t), self.spring.velocity_at(t))
+            self.state(now)
         };
-        self.spring = Spring {
+        *self = Self {
             from,
             to,
             velocity,
-            params,
+            motion,
+            start: now,
         };
-        self.start = now;
     }
 
     /// Moves straight to `to` with no animation.
@@ -155,10 +307,6 @@ impl AnimatedRect {
         Self { x, y, w, h }
     }
 
-    fn parts(&mut self) -> [&mut Animated; 4] {
-        [&mut self.x, &mut self.y, &mut self.w, &mut self.h]
-    }
-
     pub fn value(&self, now: Duration) -> [f64; 4] {
         [self.x, self.y, self.w, self.h].map(|a| a.value(now))
     }
@@ -173,16 +321,17 @@ impl AnimatedRect {
             .all(|a| a.is_done(now))
     }
 
-    pub fn set_target(&mut self, rect: [f64; 4], now: Duration, params: SpringParams) {
-        for (a, v) in self.parts().into_iter().zip(rect) {
-            a.set_target(v, now, params);
-        }
+    /// Position follows `movement`, size follows `resize`.
+    pub fn set_target(&mut self, rect: [f64; 4], now: Duration, movement: Motion, resize: Motion) {
+        let [x, y, w, h] = rect;
+        self.x.set_target(x, now, movement);
+        self.y.set_target(y, now, movement);
+        self.w.set_target(w, now, resize);
+        self.h.set_target(h, now, resize);
     }
 
     pub fn jump(&mut self, rect: [f64; 4]) {
-        for (a, v) in self.parts().into_iter().zip(rect) {
-            a.jump(v);
-        }
+        *self = Self::new(rect);
     }
 }
 
@@ -194,10 +343,17 @@ mod tests {
         Duration::from_millis(n)
     }
 
+    fn spring(damping_ratio: f64, stiffness: f64) -> Motion {
+        Motion::Spring(SpringParams {
+            damping_ratio,
+            stiffness,
+        })
+    }
+
     #[test]
     fn critically_damped_arrives_without_overshoot() {
         let mut a = Animated::new(0.0);
-        a.set_target(1000.0, ms(0), SpringParams::default());
+        a.set_target(1000.0, ms(0), Motion::default());
         let mut last = 0.0;
         for t in 1..2000 {
             let v = a.value(ms(t));
@@ -211,43 +367,26 @@ mod tests {
 
     #[test]
     fn retargeting_keeps_position_and_speed() {
-        let p = SpringParams::default();
         let mut a = Animated::new(0.0);
-        a.set_target(1000.0, ms(0), p);
-        let (x, before) = (a.value(ms(50)), a.spring.velocity_at(0.05));
-        a.set_target(-500.0, ms(50), p);
+        a.set_target(1000.0, ms(0), Motion::default());
+        let (x, before) = a.state(ms(50));
+        a.set_target(-500.0, ms(50), Motion::default());
         assert!((a.value(ms(50)) - x).abs() < 1e-6);
-        assert!((a.spring.velocity_at(0.0) - before).abs() < 1.0);
+        assert!((a.state(ms(50)).1 - before).abs() < 1.0);
         assert!(a.value(ms(60)) > x, "keeps moving the old way for a moment");
         assert_eq!(a.value(ms(3000)), -500.0);
     }
 
     #[test]
     fn bouncy_and_slow_springs_still_settle() {
-        for params in [
-            SpringParams {
-                damping_ratio: 0.3,
-                stiffness: 800.0,
-            },
-            SpringParams {
-                damping_ratio: 2.0,
-                stiffness: 50.0,
-            },
-        ] {
+        for motion in [spring(0.3, 800.0), spring(2.0, 50.0)] {
             let mut a = Animated::new(10.0);
-            a.set_target(-90.0, ms(0), params);
-            assert!(a.is_done(ms(10_000)), "{params:?}");
+            a.set_target(-90.0, ms(0), motion);
+            assert!(a.is_done(ms(10_000)), "{motion:?}");
             assert_eq!(a.value(ms(10_000)), -90.0);
         }
         let mut b = Animated::new(0.0);
-        b.set_target(
-            100.0,
-            ms(0),
-            SpringParams {
-                damping_ratio: 0.3,
-                stiffness: 800.0,
-            },
-        );
+        b.set_target(100.0, ms(0), spring(0.3, 800.0));
         assert!(
             (0..500).any(|t| b.value(ms(t)) > 100.5),
             "under-damped overshoots"
@@ -255,14 +394,86 @@ mod tests {
     }
 
     #[test]
-    fn rects_and_jumps() {
+    fn easing_takes_exactly_its_duration() {
+        for curve in [
+            Curve::Linear,
+            Curve::EaseOutQuad,
+            Curve::EaseOutCubic,
+            Curve::EaseOutExpo,
+            Curve::CubicBezier(0.05, 0.9, 0.1, 1.05),
+        ] {
+            let motion = Motion::Easing {
+                duration: ms(200),
+                curve,
+            };
+            let mut a = Animated::new(0.0);
+            a.set_target(100.0, ms(0), motion);
+            assert_eq!(a.value(ms(0)), 0.0, "{curve}");
+            assert!(!a.is_done(ms(199)), "{curve}");
+            assert!(
+                a.value(ms(100)) > 0.0 && a.value(ms(100)) < 101.0,
+                "{curve}"
+            );
+            assert!(a.is_done(ms(200)), "{curve}");
+            assert_eq!(a.value(ms(200)), 100.0, "{curve}");
+        }
+        let mut lin = Animated::new(0.0);
+        lin.set_target(
+            100.0,
+            ms(0),
+            Motion::Easing {
+                duration: ms(100),
+                curve: Curve::Linear,
+            },
+        );
+        assert!((lin.value(ms(25)) - 25.0).abs() < 1e-9);
+        assert!(Curve::EaseOutExpo.at(0.5) > Curve::EaseOutQuad.at(0.5));
+    }
+
+    #[test]
+    fn bezier_matches_known_points_and_parses() {
+        let ease = Curve::CubicBezier(0.25, 0.1, 0.25, 1.0);
+        assert!((ease.at(0.5) - 0.8024).abs() < 1e-3, "{}", ease.at(0.5));
+        let lin = Curve::CubicBezier(0.0, 0.0, 1.0, 1.0);
+        assert!((lin.at(0.3) - 0.3).abs() < 1e-6);
+        for s in [
+            "linear",
+            "ease-out-quad",
+            "ease-out-cubic",
+            "ease-out-expo",
+            "cubic-bezier 0.05 0.9 0.1 1.05",
+        ] {
+            let c: Curve = s.parse().unwrap();
+            assert_eq!(c.to_string(), s);
+        }
+        for bad in [
+            "bounce",
+            "cubic-bezier 1 2",
+            "cubic-bezier 2 0 0 1",
+            "linear 3",
+        ] {
+            assert!(bad.parse::<Curve>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn rects_move_and_resize_separately() {
+        let fast = Motion::Easing {
+            duration: ms(10),
+            curve: Curve::Linear,
+        };
+        let slow = Motion::Easing {
+            duration: ms(1000),
+            curve: Curve::Linear,
+        };
         let mut r = AnimatedRect::new([0.0, 0.0, 100.0, 100.0]);
         assert!(r.is_done(ms(0)));
-        r.set_target([50.0, 0.0, 200.0, 100.0], ms(0), SpringParams::default());
-        assert!(!r.is_done(ms(10)));
+        r.set_target([50.0, 0.0, 200.0, 100.0], ms(0), fast, slow);
+        let [x, _, w, _] = r.value(ms(20));
+        assert_eq!(x, 50.0);
+        assert!(w < 200.0);
         assert_eq!(r.target(), [50.0, 0.0, 200.0, 100.0]);
         r.jump([5.0, 6.0, 7.0, 8.0]);
         assert_eq!(r.value(ms(10)), [5.0, 6.0, 7.0, 8.0]);
-        assert!(r.is_done(ms(10)));
     }
 }

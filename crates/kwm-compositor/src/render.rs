@@ -8,8 +8,9 @@ use smithay::{
             Bind, ExportMem, ImportAll, Offscreen, Renderer, Texture, TextureMapping,
             damage::OutputDamageTracker,
             element::{
-                Kind,
+                Kind, render_elements,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                texture::TextureRenderElement,
                 utils::RescaleRenderElement,
             },
         },
@@ -20,12 +21,16 @@ use smithay::{
 };
 
 use crate::{
-    anim::RenderItem,
+    anim::{RenderItem, Source},
     backend::{Backend, winit::CLEAR_COLOR},
     state::State,
 };
 
-pub type WindowElement<R> = RescaleRenderElement<WaylandSurfaceRenderElement<R>>;
+render_elements! {
+    pub OutputElement<R> where R: ImportAll;
+    Window=RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
+    Snapshot=RescaleRenderElement<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
+}
 
 /// Draws `items` (bottom to top) on an output whose top-left corner is `output_loc`, returning
 /// render elements front to back. Each window is scaled from the size of its buffer to the
@@ -36,7 +41,7 @@ pub fn output_elements<R>(
     items: &[RenderItem],
     output_loc: Point<i32, Logical>,
     output_scale: f64,
-) -> Vec<WindowElement<R>>
+) -> Vec<OutputElement<R>>
 where
     R: Renderer + ImportAll,
     R::TextureId: Clone + Texture + 'static,
@@ -45,13 +50,32 @@ where
     let mut popups = Vec::new();
     let mut windows = Vec::new();
     for item in items.iter().rev() {
-        let Some(toplevel) = item.window.toplevel() else {
-            continue;
-        };
-        let geo = item.window.geometry();
         let [x, y, w, h] = item.rect;
         let at: Point<f64, Logical> = (x - output_loc.x as f64, y - output_loc.y as f64).into();
         let origin = at.to_physical_precise_round(scale);
+        let window = match &item.source {
+            Source::Window(window) => window,
+            Source::Snapshot(snap) => {
+                let resize = Scale {
+                    x: w / snap.size.w.max(1) as f64,
+                    y: h / snap.size.h.max(1) as f64,
+                };
+                windows.extend(
+                    snap.elements(origin.to_f64(), scale, item.alpha)
+                        .into_iter()
+                        .map(|e| {
+                            OutputElement::Snapshot(RescaleRenderElement::from_element(
+                                e, origin, resize,
+                            ))
+                        }),
+                );
+                continue;
+            }
+        };
+        let Some(toplevel) = window.toplevel() else {
+            continue;
+        };
+        let geo = window.geometry();
         let resize = Scale {
             x: if geo.size.w > 0 {
                 w / geo.size.w as f64
@@ -78,7 +102,9 @@ where
                     Kind::Unspecified,
                 )
                 .into_iter()
-                .map(|e| RescaleRenderElement::from_element(e, origin, resize)),
+                .map(|e| {
+                    OutputElement::Window(RescaleRenderElement::from_element(e, origin, resize))
+                }),
             );
         }
         windows.extend(
@@ -91,7 +117,7 @@ where
                 Kind::Unspecified,
             )
             .into_iter()
-            .map(|e| RescaleRenderElement::from_element(e, origin, resize)),
+            .map(|e| OutputElement::Window(RescaleRenderElement::from_element(e, origin, resize))),
         );
     }
     popups.extend(windows);
@@ -119,6 +145,7 @@ impl State {
             }
             Backend::None => bail!("no output yet"),
         };
+        self.refresh_snapshots();
         write_png(path, width, height, &rgba)
     }
 }

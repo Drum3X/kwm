@@ -4,6 +4,7 @@ mod handlers;
 mod input;
 mod ipc;
 mod render;
+mod snapshot;
 mod spawn;
 mod state;
 

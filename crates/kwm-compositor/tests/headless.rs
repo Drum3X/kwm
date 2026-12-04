@@ -687,3 +687,50 @@ fn windows_glide_to_their_places() {
     let shot = kwm.screenshot();
     assert!(!close(shot.rgb(320, 360), BLUE), "a new window fades in");
 }
+
+#[test]
+fn closing_windows_and_animation_styles() {
+    let kwm = Kwm::start("anim-styles", "");
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.spawn_client("green", "00ff00");
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+    kwm.wait_for_pixels(&[((320, 360), RED), ((960, 360), GREEN)]);
+
+    // Slowed down a thousand times, a closed window is still drawn from its last picture.
+    std::fs::write(
+        kwm.dir.join("cfg/kwm/config.toml"),
+        "[animations]\nslowdown = 1000\n",
+    )
+    .unwrap();
+    kwm.action("reload-config");
+    kwm.action("close-window");
+    wait_for(Duration::from_secs(10), || {
+        kwm.windows()
+            .iter()
+            .all(|w| w.app_id.as_deref() != Some("green"))
+            .then_some(())
+    })
+    .expect("green did not close");
+    assert!(
+        close(kwm.screenshot().rgb(960, 360), GREEN),
+        "green fades out from its picture"
+    );
+
+    // A two second linear vertical slide, looked at part way: workspace 1 has moved up but
+    // not sideways.
+    std::fs::write(
+        kwm.dir.join("cfg/kwm/config.toml"),
+        "[animations.workspace_switch]\nstyle = \"slide-vertical\"\nduration_ms = 2000\ncurve = \"linear\"\n",
+    )
+    .unwrap();
+    kwm.action("reload-config");
+    kwm.action("focus-workspace 2");
+    std::thread::sleep(Duration::from_millis(800));
+    let shot = kwm.screenshot();
+    assert!(
+        close(shot.rgb(320, 100), RED),
+        "red still covers the top, so it did not go sideways"
+    );
+    assert!(close(shot.rgb(320, 650), CLEAR), "red has moved up");
+}

@@ -149,6 +149,10 @@ impl State {
             Err(e) => tracing::warn!("render failed: {e:?}"),
         }
 
+        self.refresh_snapshots();
+        let Backend::Winit(data) = &mut self.backend else {
+            return;
+        };
         let output = data.output.clone();
         let time = self.start_time.elapsed();
         for window in self.space.elements() {

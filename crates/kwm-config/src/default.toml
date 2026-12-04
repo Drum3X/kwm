@@ -35,13 +35,41 @@ count = 4
 layouts = []
 
 [animations]
-# Windows glide to their places with a spring, as in niri. damping_ratio 1 arrives without
-# overshooting; below 1 it bounces. A higher stiffness is faster.
+# Every animation can be turned off on its own (off = true) and moves either as a spring,
+#   spring = { stiffness = 800, damping_ratio = 1.0 }
+# (damping_ratio 1 arrives without overshooting, below 1 it bounces; higher stiffness is
+# faster) or over a fixed time along a curve,
+#   duration_ms = 200
+#   curve = "ease-out-cubic"
+# where curve is linear, ease-out-quad, ease-out-cubic, ease-out-expo or
+# "cubic-bezier X1 Y1 X2 Y2".
 enabled = true
-stiffness = 800
-damping_ratio = 1.0
 # Makes every animation this many times slower, to look at it closely.
 slowdown = 1.0
+
+[animations.window_open]
+# fade, popin (fade while growing from scale) or slide (in from the nearest screen edge).
+style = "popin"
+scale = 0.9
+duration_ms = 150
+curve = "ease-out-expo"
+
+[animations.window_close]
+style = "popin"
+scale = 0.9
+duration_ms = 150
+curve = "ease-out-quad"
+
+[animations.window_movement]
+spring = { stiffness = 800, damping_ratio = 1.0 }
+
+[animations.window_resize]
+spring = { stiffness = 800, damping_ratio = 1.0 }
+
+[animations.workspace_switch]
+# slide (sideways), slide-vertical or fade.
+style = "slide"
+spring = { stiffness = 1000, damping_ratio = 1.0 }
 
 # Window rules, checked when a window opens. app_id and title are regular expressions;
 # a window must match every one given. Later rules override earlier ones.

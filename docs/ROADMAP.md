@@ -155,7 +155,7 @@ Deneme adımları: [docs/DENEME.md](DENEME.md). Ek olarak yapılanlar: ekransız
 
 ### Aşama 2: Layout motoru ve animasyon
 
-Parçalar: 2.1 layout değiştirme, master ve monocle (2026-12-04 tamamlandı ve onaylandı); 2.2 dwindle ve strip (2026-12-04 tamamlandı ve onaylandı); 2.3 çalışma alanları (2026-12-04 tamamlandı ve onaylandı; iç içe denemede kendi workspace'leri, Aşama 4'te KDE sanal masaüstlerine bağlanacak); 2.4 kayan pencereler, pencere kuralları ve döşenmiş pencereleri fareyle taşıma ve boyutlandırma (2026-12-04 tamamlandı ve onaylandı); 2.5 geri alma (2026-12-04 tamamlandı ve onaylandı; her çalışma alanı için 50 adım); 2.6 animasyon (2026-12-04 tamamlandı; pencere kapanış animasyonu ve touchpad jestleri henüz yok); 2.7 config hot reload ve ekranda hata gösterme.
+Parçalar: 2.1 layout değiştirme, master ve monocle (2026-12-04 tamamlandı ve onaylandı); 2.2 dwindle ve strip (2026-12-04 tamamlandı ve onaylandı); 2.3 çalışma alanları (2026-12-04 tamamlandı ve onaylandı; iç içe denemede kendi workspace'leri, Aşama 4'te KDE sanal masaüstlerine bağlanacak); 2.4 kayan pencereler, pencere kuralları ve döşenmiş pencereleri fareyle taşıma ve boyutlandırma (2026-12-04 tamamlandı ve onaylandı); 2.5 geri alma (2026-12-04 tamamlandı ve onaylandı; her çalışma alanı için 50 adım); 2.6 animasyon (2026-12-04 tamamlandı; açılış, kapanış, taşıma, boyut ve çalışma alanı animasyonları ayrı ayrı ayarlanabiliyor: yay ya da süre ve eğri, cubic-bezier, stiller; touchpad jestleri Aşama 3'te, kendi shader'ları Aşama 6'da); 2.7 config hot reload ve ekranda hata gösterme.
 
 - Beş layout'un hepsi, workspace başına layout seçimi ve geçişler.
 - Kayan pencere katmanı, pencere kuralları, gap'ler ve geri alma.
@@ -196,6 +196,7 @@ Parçalar: 2.1 layout değiştirme, master ve monocle (2026-12-04 tamamlandı ve
 - Ekran kilidi, idle, DPMS ve uyku öncesi kilitleme.
 - Blur, kontrast, gölge ve slide protokolleri (Plasma panelleri ve menüleri bulanık).
 - Odak kenarı, köşe yuvarlama ve pencere gölgeleri.
+- Kullanıcının kendi animasyon shader'ları (niri'deki gibi): pencere açılma, kapanma ve boyut değişimi için config'ten GLSL kodu; shader hataları kwm'i çökertmeden ekranda gösterilir (kullanıcı kararı, 2026-12-04).
 
 **Kabul:** kapak kapatılıp açılınca ekran kilitli geliyor, kilit ekranı aşılamıyor; paneller Plasma'daki gibi görünüyor.
 
