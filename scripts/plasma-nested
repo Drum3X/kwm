@@ -18,7 +18,16 @@ if [[ "${1:-}" != "--inner" ]]; then
   run=$(mktemp -d "${XDG_RUNTIME_DIR:?}/kwmp.XXXX")
   unit=kwm-plasma-$$
   trap 'systemctl --user stop "$unit.scope" 2>/dev/null || true; rm -rf "$run"' EXIT
-  hostwl="$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:?}"
+  # Plasma's own Wayland socket; outside a Plasma terminal it is looked up.
+  host=${WAYLAND_DISPLAY:-}
+  if [[ -z "$host" ]]; then
+    host=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | sort | head -1 || true)
+  fi
+  if [[ -z "$host" ]]; then
+    echo "No Plasma session found: run this inside Plasma (it opens kwm as a window there)." >&2
+    exit 1
+  fi
+  [[ "$host" == /* ]] && hostwl=$host || hostwl="$XDG_RUNTIME_DIR/$host"
   echo "logs: $base (kwm.log, plasmashell.log, session.log)"
   systemd-run --user --scope --quiet --unit "$unit" -- \
     dbus-run-session -- "$0" --inner "$base" "$run" "$hostwl" "$@" \
