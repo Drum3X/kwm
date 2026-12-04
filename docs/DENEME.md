@@ -379,6 +379,7 @@ niri ilk açılışta `~/.config/niri/config.kdl` adlı bir ayar dosyası oluşt
 
 - kwm bir TTY'den başlatılınca ekranı kendisi yönetir. Plasma'nın içindeyken pencere olarak, dışındayken ekranda açılır; bunu kendisi anlar.
 - Değiştirici tuş burada **Super** (Meta), Alt değil. Ayar dosyandaki "Mod" kısayolları Super ile çalışır.
+- Klavye düzeni: ayar dosyasında `[input.keyboard]` altında `layout` yazmıyorsa kwm sistemin klavye ayarını kullanır (`localectl status` ile görünen; sende tr,us ve Alt+Shift ile geçiş).
 - Şimdilik yalnızca ana ekran kartına (Intel) bağlı ekranlar kullanılır. Dahili ekran ve Intel'e bağlı çıkışlar çalışır; NVIDIA'ya bağlı HDMI çıkışı 3.3'te gelecek.
 - Fare imlecini artık kwm çiziyor (sistemin imleç teması).
 - Ctrl+Alt+F1…F12 ile TTY'ler arasında geçilebilir. kwm'e geri dönünce ekran ve pencereler yerinde olmalı.

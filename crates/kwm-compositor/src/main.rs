@@ -9,6 +9,7 @@ mod render;
 mod snapshot;
 mod spawn;
 mod state;
+mod xkb;
 
 use std::path::PathBuf;
 

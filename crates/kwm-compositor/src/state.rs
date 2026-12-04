@@ -13,7 +13,7 @@ use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{
         Seat, SeatState,
-        keyboard::{Keysym, XkbConfig, xkb},
+        keyboard::{Keysym, xkb},
     },
     reexports::{
         calloop::{
@@ -157,13 +157,8 @@ impl State {
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
         let kb = &config.keyboard;
-        let xkb_config = XkbConfig {
-            layout: &kb.layout,
-            variant: &kb.variant,
-            options: (!kb.options.is_empty()).then(|| kb.options.clone()),
-            ..XkbConfig::default()
-        };
-        seat.add_keyboard(xkb_config, kb.repeat_delay, kb.repeat_rate)
+        let xkb = crate::xkb::Xkb::for_config(kb);
+        seat.add_keyboard(xkb.as_config(), kb.repeat_delay, kb.repeat_rate)
             .map_err(|e| anyhow::anyhow!("keyboard setup failed: {e:?}"))?;
         seat.add_pointer();
 
@@ -355,13 +350,8 @@ impl State {
 
     fn apply_keyboard(&mut self, kb: &kwm_config::Keyboard) {
         let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
-        let xkb = XkbConfig {
-            layout: &kb.layout,
-            variant: &kb.variant,
-            options: (!kb.options.is_empty()).then(|| kb.options.clone()),
-            ..XkbConfig::default()
-        };
-        if let Err(e) = keyboard.set_xkb_config(self, xkb) {
+        let xkb = crate::xkb::Xkb::for_config(kb);
+        if let Err(e) = keyboard.set_xkb_config(self, xkb.as_config()) {
             tracing::warn!("keyboard settings not applied: {e:?}");
             self.show_notice(
                 crate::notice::NoticeKind::Error,
