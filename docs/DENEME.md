@@ -353,7 +353,7 @@ Kontrol listesi:
 4. Dosyada hata varken kwm'i kapatıp yeniden başlat; varsayılan ayarlarla açılıp kırmızı şeridi göstermeli.
 5. `scripts/run check-config` çalıştır; dosyan geçerliyse "is valid" yazmalı.
 
-## Aşama 3: Gerçek donanım (devam ediyor)
+## Aşama 3: Gerçek donanım (tamamlandı; 3.3 harici ekran bekliyor)
 
 Bu aşamada kwm Plasma'nın içinde pencere olarak değil, ekranı, klavyeyi ve fareyi doğrudan kendisi yöneterek çalışır. Bunun için Plasma'dan çıkmadan başka bir TTY'ye geçip orada giriş yapman gerekir. Plasma kapanmaz; arkada çalışmaya devam eder ve istediğin an ona dönebilirsin.
 
