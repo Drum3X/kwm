@@ -41,6 +41,9 @@ pub struct Scrolling {
     pin: Option<(usize, f64)>,
     /// While a touchpad gesture scrolls the view: where it has taken it.
     gesture: Option<f64>,
+    /// The view was centred on the focused column on purpose and may show empty space past
+    /// either end; otherwise the view never does.
+    centered: bool,
     settings: Settings,
     /// Usable width from the last `arrange`, used to turn fixed widths into proportions.
     last_usable_width: f64,
@@ -54,6 +57,7 @@ impl Scrolling {
             view_offset: 0.0,
             pin: None,
             gesture: None,
+            centered: false,
             settings,
             last_usable_width: 0.0,
         }
@@ -128,6 +132,11 @@ impl Scrolling {
             self.view_offset = cx;
         } else if cx + cw > self.view_offset + usable {
             self.view_offset = cx + cw - usable;
+        }
+        if !self.centered {
+            // After a column closes or shrinks, no empty space stays past the end.
+            let max = (last_x + last_w - usable).max(0.0);
+            self.view_offset = self.view_offset.clamp(0.0, max);
         }
     }
 
@@ -223,6 +232,7 @@ impl Layout for Scrolling {
 
     fn remove_window(&mut self, id: WindowId) -> bool {
         self.pin = None;
+        self.centered = false;
         let Some((c, i)) = self.find(id) else {
             return false;
         };
@@ -290,6 +300,7 @@ impl Layout for Scrolling {
             return changed;
         }
         self.pin = None;
+        self.centered = matches!(cmd, Command::CenterFocused);
         match cmd {
             Command::Focus(Direction::Left) if self.active > 0 => self.active -= 1,
             Command::Focus(Direction::Right) if self.active + 1 < n => self.active += 1,
@@ -459,6 +470,31 @@ mod tests {
 
     fn rect_of(p: &[Placement], id: u64) -> Rect {
         p.iter().find(|p| p.id == WindowId(id)).unwrap().rect
+    }
+
+    #[test]
+    fn closing_the_last_column_leaves_no_empty_space() {
+        let mut l = layout();
+        for i in 1..=4 {
+            l.add_window(WindowId(i));
+        }
+        l.arrange(AREA);
+        let before = l.view_offset();
+        assert!(l.remove_window(WindowId(4)));
+        let p = l.arrange(AREA);
+        assert!(l.view_offset() < before);
+        assert_eq!(rect_of(&p, 3).right(), 1920.0 - 8.0);
+        assert_eq!(l.focused(), Some(WindowId(3)));
+        // A gesture then starts from where the view is, without a jump.
+        let x3 = rect_of(&p, 3).x;
+        l.apply(Command::ScrollView(-10.0));
+        assert_eq!(rect_of(&l.arrange(AREA), 3).x, x3 + 10.0);
+        // Centring on purpose may still show space past the end.
+        l.apply(Command::EndScrollView(0.0));
+        l.apply(Command::FocusLast);
+        l.apply(Command::CenterFocused);
+        let p = l.arrange(AREA);
+        assert!(rect_of(&p, 3).right() < 1900.0);
     }
 
     #[test]
