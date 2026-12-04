@@ -195,6 +195,7 @@ struct RawLayout {
     master_count: Option<usize>,
     center_focused_column: Option<String>,
     always_center_single_column: Option<bool>,
+    avoid_panels: Option<bool>,
 }
 
 impl Default for Config {
@@ -307,6 +308,10 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
             .always_center_single_column
             .or(bl.always_center_single_column)
             .unwrap_or(defaults.always_center_single_column),
+        avoid_panels: ul
+            .avoid_panels
+            .or(bl.avoid_panels)
+            .unwrap_or(defaults.avoid_panels),
     };
     let default_layout = match ul.default.or(bl.default) {
         Some(name) => name

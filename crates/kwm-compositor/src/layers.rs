@@ -94,12 +94,14 @@ impl State {
                 .map(|d| d.lock().unwrap().initial_configure_sent)
                 .unwrap_or(true)
         });
+        let before = self.working_areas();
         let mut map = layer_map_for_output(&output);
-        let before = map.non_exclusive_zone();
         map.arrange();
-        if map.non_exclusive_zone() != before {
+        drop(map);
+        if self.working_areas() != before {
             self.needs_relayout = true;
         }
+        let map = layer_map_for_output(&output);
         let layer = map
             .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
             .cloned();
@@ -134,7 +136,11 @@ impl State {
             .outputs()
             .filter_map(|o| {
                 let geo = self.space.output_geometry(o)?;
-                let zone = layer_map_for_output(o).non_exclusive_zone();
+                let map = layer_map_for_output(o);
+                let mut zone = map.non_exclusive_zone();
+                if self.config.layout.avoid_panels {
+                    avoid_panels(&map, &mut zone, geo.size);
+                }
                 Some((
                     o.name(),
                     kwm_layout::Rect::new(
@@ -221,6 +227,53 @@ impl State {
                 state.geometry = state.positioner.get_unconstrained_geometry(target);
             });
             return;
+        }
+    }
+}
+
+/// Shrinks `zone` (relative to the screen) by the panels on a screen edge that did not reserve
+/// their space, so windows are not laid out under them.
+fn avoid_panels(
+    map: &smithay::desktop::LayerMap,
+    zone: &mut smithay::utils::Rectangle<i32, Logical>,
+    screen: smithay::utils::Size<i32, Logical>,
+) {
+    use smithay::wayland::shell::wlr_layer::{Anchor, ExclusiveZone};
+    for layer in map
+        .layers_on(Layer::Top)
+        .chain(map.layers_on(Layer::Bottom))
+    {
+        let state = layer.cached_state();
+        if matches!(state.exclusive_zone, ExclusiveZone::Exclusive(_)) {
+            continue;
+        }
+        let Some(g) = map.layer_geometry(layer) else {
+            continue;
+        };
+        if g.size.w <= 0 || g.size.h <= 0 {
+            continue;
+        }
+        let a = state.anchor;
+        let (mut left, mut top) = (zone.loc.x, zone.loc.y);
+        let (mut right, mut bottom) = (left + zone.size.w, top + zone.size.h);
+        let thin_h = g.size.h < screen.h / 3;
+        let thin_w = g.size.w < screen.w / 3;
+        if a.contains(Anchor::BOTTOM) && !a.contains(Anchor::TOP) && thin_h {
+            bottom = bottom.min(g.loc.y);
+        } else if a.contains(Anchor::TOP) && !a.contains(Anchor::BOTTOM) && thin_h {
+            top = top.max(g.loc.y + g.size.h);
+        } else if a.contains(Anchor::LEFT) && !a.contains(Anchor::RIGHT) && thin_w {
+            left = left.max(g.loc.x + g.size.w);
+        } else if a.contains(Anchor::RIGHT) && !a.contains(Anchor::LEFT) && thin_w {
+            right = right.min(g.loc.x);
+        } else {
+            continue;
+        }
+        if right > left && bottom > top {
+            *zone = smithay::utils::Rectangle::new(
+                (left, top).into(),
+                (right - left, bottom - top).into(),
+            );
         }
     }
 }

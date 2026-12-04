@@ -44,6 +44,9 @@ master_count = 1
 # column focused before), and whether a lone column is always centred.
 center_focused_column = "never"
 always_center_single_column = false
+# Keep windows out of the space of panels on a screen edge, even panels set to let windows
+# cover them (in a tiling layout windows would otherwise sit under them).
+avoid_panels = true
 
 # Screens, by connector name as `kwm msg outputs` lists them. Every setting is optional:
 #

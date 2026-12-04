@@ -111,6 +111,9 @@ pub struct Settings {
     pub center_focused_column: CenterColumn,
     /// Scrolling layout: a lone column is always centred.
     pub always_center_single_column: bool,
+    /// Panels on an edge of the screen keep windows out of their space even when they do
+    /// not reserve it themselves (Plasma's "windows can cover" panels).
+    pub avoid_panels: bool,
 }
 
 /// When the scrolling layout centres the focused column (niri's `center-focused-column`).
@@ -135,6 +138,7 @@ impl Default for Settings {
             master_count: 1,
             center_focused_column: CenterColumn::Never,
             always_center_single_column: false,
+            avoid_panels: true,
         }
     }
 }

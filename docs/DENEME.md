@@ -506,7 +506,7 @@ Kontrol listesi:
 ### 4.1: Panel ve masaüstü
 
 - kwm artık plasmashell'in istediği temel protokolleri sunuyor: paneller ve masaüstü için layer-shell, ekran sırası (`kde_output_order_v1`; bu olmadan plasmashell hiçbir şey çizmiyor), birincil ekran, Plasma'nın yüzey rolleri (`org_kde_plasma_shell`) ve pencere etkinleştirme (`xdg-activation`).
-- Masaüstü pencerelerin altında, paneller üstünde çizilir. Paneller ayarlarına göre alan ayırır: "her zaman görünür" bir panel pencerelerin kullanacağı alanı küçültür; "pencereler üstünü kaplayabilir" modundaki panel alan ayırmaz.
+- Masaüstü pencerelerin altında, paneller üstünde çizilir. Ekranın bir kenarındaki paneller, Plasma'da "pencereler üstünü kaplayabilir" ayarında olsalar bile pencerelere ayrılan alandan düşülür; pencereler panelin altına girmez. Bunu istemezsen ayar dosyasında `[layout]` altına `avoid_panels = false` yaz.
 - Takvim, sistem tepsisi ve uygulama başlatıcı gibi açılır pencereler (applet popup), bildirimler ve ekran üstü göstergeler düzene girmez: Plasma'nın istediği yerde, pencerelerin üstünde açılır.
 - Bir panele tıklayınca klavye ona geçer (örneğin başlatıcıda arama). Masaüstüne ya da bir pencereye tıklayınca açık popup kapanır.
 - Henüz yok: görev çubuğunda pencerelerin görünmesi (4.2), sanal masaüstleri ve Pager (4.3), Plasma kısayolları (4.4), otomatik gizlenen paneller ve SDDM oturumu (4.5).
