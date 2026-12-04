@@ -4,6 +4,8 @@
 use crate::{CenterColumn, Command, Direction, Layout, Placement, Rect, Settings, Width, WindowId};
 
 const MIN_PROPORTION: f64 = 0.05;
+/// Smallest window height inside a column, in logical pixels.
+const MIN_HEIGHT: f64 = 50.0;
 
 #[derive(Debug, Clone)]
 struct Column {
@@ -51,6 +53,10 @@ pub struct Scrolling {
     settings: Settings,
     /// Usable width from the last `arrange`, used to turn fixed widths into proportions.
     last_usable_width: f64,
+    /// Usable height from the last `arrange`.
+    last_height: f64,
+    /// Each window's share of its column's height; 1 when not set (equal shares).
+    heights: std::collections::HashMap<WindowId, f64>,
 }
 
 impl Scrolling {
@@ -66,6 +72,8 @@ impl Scrolling {
             prev_on_removal: None,
             settings,
             last_usable_width: 0.0,
+            last_height: 0.0,
+            heights: std::collections::HashMap::new(),
         }
     }
 
@@ -247,6 +255,90 @@ impl Scrolling {
         true
     }
 
+    fn height_share(&self, id: WindowId) -> f64 {
+        self.heights.get(&id).copied().unwrap_or(1.0)
+    }
+
+    /// Pixel heights of the windows of column `c`.
+    fn window_heights(&self, c: usize, height: f64) -> Vec<f64> {
+        let col = &self.columns[c];
+        let n = col.windows.len() as f64;
+        let avail = (height - (n - 1.0) * self.settings.gap).max(n);
+        let total: f64 = col.windows.iter().map(|w| self.height_share(*w)).sum();
+        col.windows
+            .iter()
+            .map(|w| (self.height_share(*w) / total * avail).max(1.0))
+            .collect()
+    }
+
+    /// Moves the edge the focused window shares with the one above (`from_top`) or below by
+    /// `dy` pixels, as mouse resizing does.
+    fn resize_height(&mut self, dy: f64, from_top: bool) -> bool {
+        let c = self.active;
+        let a = self.columns[c].active;
+        let n = self.columns[c].windows.len();
+        let b = if from_top {
+            a.checked_sub(1)
+        } else {
+            Some(a + 1)
+        };
+        let Some(b) = b.filter(|b| *b < n) else {
+            return false;
+        };
+        let hs = self.window_heights(c, self.last_height);
+        let pair = hs[a] + hs[b];
+        let ha = (hs[a] + dy).clamp(
+            MIN_HEIGHT.min(pair / 2.0),
+            (pair - MIN_HEIGHT).max(pair / 2.0),
+        );
+        if (ha - hs[a]).abs() < 1e-9 {
+            return false;
+        }
+        self.set_heights(c, |i, h| match i {
+            i if i == a => ha,
+            i if i == b => pair - ha,
+            _ => h,
+        })
+    }
+
+    /// Gives the focused window `delta` more of its column's height (a share of it); the
+    /// others share the rest as before.
+    fn adjust_height(&mut self, delta: f64) -> bool {
+        let c = self.active;
+        let a = self.columns[c].active;
+        let n = self.columns[c].windows.len();
+        if n < 2 || self.last_height <= 0.0 {
+            return false;
+        }
+        let hs = self.window_heights(c, self.last_height);
+        let avail: f64 = hs.iter().sum();
+        let others = avail - hs[a];
+        let ha = (hs[a] + delta * avail).clamp(MIN_HEIGHT, avail - (n - 1) as f64 * MIN_HEIGHT);
+        if (ha - hs[a]).abs() < 1e-9 || others <= 0.0 {
+            return false;
+        }
+        let k = (avail - ha) / others;
+        self.set_heights(c, |i, h| if i == a { ha } else { h * k })
+    }
+
+    fn set_heights(&mut self, c: usize, f: impl Fn(usize, f64) -> f64) -> bool {
+        let hs = self.window_heights(c, self.last_height);
+        let total: f64 = hs.iter().sum();
+        let n = hs.len() as f64;
+        for (i, id) in self.columns[c].windows.clone().into_iter().enumerate() {
+            self.heights.insert(id, f(i, hs[i]) / total * n);
+        }
+        true
+    }
+
+    /// Indices of the columns fully in view.
+    fn visible_columns(&self, xs: &[(f64, f64)], usable: f64) -> Vec<usize> {
+        let v = self.view_offset;
+        (0..xs.len())
+            .filter(|i| xs[*i].0 >= v - 0.5 && xs[*i].0 + xs[*i].1 <= v + usable + 0.5)
+            .collect()
+    }
+
     fn current_proportion(&self, col: &Column) -> f64 {
         if col.full_width {
             return 1.0;
@@ -345,6 +437,7 @@ impl Layout for Scrolling {
         let Some((c, i)) = self.find(id) else {
             return false;
         };
+        self.heights.remove(&id);
         let usable = self.last_usable_width;
         let removed_width = self.column_width(&self.columns[c], usable) + self.settings.gap;
         let col = &mut self.columns[c];
@@ -419,15 +512,15 @@ impl Layout for Scrolling {
             }
             _ => self.gesture = None,
         }
-        if let Command::Resize { dx, .. } = cmd {
+        if let Command::Resize { dx, dy, from_top } = cmd {
             let usable = self.last_usable_width;
-            if dx == 0.0 || usable <= 0.0 {
-                return false;
+            let mut changed = dy != 0.0 && self.resize_height(dy, from_top);
+            if dx != 0.0 && usable > 0.0 {
+                let (cx, _) = self.column_xs(usable)[self.active];
+                let kept = cx - self.view_offset;
+                changed |= self.apply(Command::AdjustWidth(dx / (usable + self.settings.gap)));
+                self.pin = Some((self.active, kept));
             }
-            let (cx, _) = self.column_xs(usable)[self.active];
-            let kept = cx - self.view_offset;
-            let changed = self.apply(Command::AdjustWidth(dx / (usable + self.settings.gap)));
-            self.pin = Some((self.active, kept));
             return changed;
         }
         self.pin = None;
@@ -512,6 +605,63 @@ impl Layout for Scrolling {
                 let (cx, cw) = self.column_xs(usable)[self.active];
                 self.view_offset = cx - (usable - cw) / 2.0;
             }
+            Command::AdjustHeight(delta) => return self.adjust_height(delta),
+            Command::ResetHeight => {
+                let ids = self.columns[self.active].windows.clone();
+                let removed = ids
+                    .iter()
+                    .filter(|id| self.heights.remove(id).is_some())
+                    .count();
+                return removed > 0;
+            }
+            Command::ExpandColumn => {
+                let usable = self.last_usable_width;
+                let xs = self.column_xs(usable);
+                let visible = self.visible_columns(&xs, usable);
+                if !visible.contains(&self.active) {
+                    return false;
+                }
+                let gap = self.settings.gap;
+                let others: f64 = visible
+                    .iter()
+                    .filter(|i| **i != self.active)
+                    .map(|i| xs[*i].1 + gap)
+                    .sum();
+                let width = usable - others;
+                if (width - xs[self.active].1).abs() < 0.5 {
+                    return false;
+                }
+                let first = visible[0];
+                let col = &mut self.columns[self.active];
+                col.width =
+                    Width::Proportion(((width + gap) / (usable + gap)).clamp(MIN_PROPORTION, 1.0));
+                col.full_width = false;
+                col.preset = None;
+                // The visible columns then fill the view exactly.
+                self.view_offset = xs[first].0;
+            }
+            Command::CenterVisible => {
+                let usable = self.last_usable_width;
+                let xs = self.column_xs(usable);
+                let visible = self.visible_columns(&xs, usable);
+                let (Some(first), Some(last)) = (visible.first(), visible.last()) else {
+                    return false;
+                };
+                let left = xs[*first].0;
+                let right = xs[*last].0 + xs[*last].1;
+                self.view_offset = left - (usable - (right - left)) / 2.0;
+                self.free_view = true;
+            }
+            Command::MoveFirst if self.active > 0 => {
+                let col = self.columns.remove(self.active);
+                self.columns.insert(0, col);
+                self.active = 0;
+            }
+            Command::MoveLast if self.active + 1 < n => {
+                let col = self.columns.remove(self.active);
+                self.columns.push(col);
+                self.active = n - 1;
+            }
             Command::FocusFirst => self.active = 0,
             Command::FocusLast => self.active = n - 1,
             _ => return false,
@@ -524,20 +674,16 @@ impl Layout for Scrolling {
         let gap = self.settings.gap;
         let work = area.shrink(outer);
         self.last_usable_width = work.w;
+        self.last_height = work.h;
         self.update_view(work.w);
 
         let xs = self.column_xs(work.w);
         let mut out = Vec::with_capacity(self.windows().len());
-        for (col, (cx, cw)) in self.columns.iter().zip(xs) {
-            let n = col.windows.len() as f64;
-            let h = ((work.h - (n - 1.0) * gap) / n).max(1.0);
-            for (k, id) in col.windows.iter().enumerate() {
-                let rect = Rect::new(
-                    work.x + cx - self.view_offset,
-                    work.y + k as f64 * (h + gap),
-                    cw,
-                    h,
-                );
+        for (c, (col, (cx, cw))) in self.columns.iter().zip(xs).enumerate() {
+            let mut y = work.y;
+            for (id, h) in col.windows.iter().zip(self.window_heights(c, work.h)) {
+                let rect = Rect::new(work.x + cx - self.view_offset, y, cw, h);
+                y += h + gap;
                 out.push(Placement {
                     id: *id,
                     rect,
@@ -568,6 +714,13 @@ impl Layout for Scrolling {
         }
         self.columns[ca].windows[wa] = b;
         self.columns[cb].windows[wb] = a;
+        let (ha, hb) = (self.heights.remove(&a), self.heights.remove(&b));
+        if let Some(h) = ha {
+            self.heights.insert(b, h);
+        }
+        if let Some(h) = hb {
+            self.heights.insert(a, h);
+        }
         self.focus_window(a)
     }
     fn end_resize(&mut self) {
@@ -725,6 +878,73 @@ mod tests {
         assert_eq!(l.focused(), Some(WindowId(1)));
         l.remove_window(WindowId(1));
         assert_eq!(l.focused(), None);
+    }
+
+    #[test]
+    fn windows_in_a_column_have_their_own_heights() {
+        let mut l = layout();
+        l.add_window(WindowId(1));
+        l.add_window(WindowId(2));
+        l.apply(Command::ConsumeOrExpel(Direction::Left));
+        l.apply(Command::Focus(Direction::Up));
+        let p = l.arrange(AREA);
+        let (a, b) = (rect_of(&p, 1), rect_of(&p, 2));
+        assert_eq!(a.h, b.h);
+        // Dragging the bottom edge of the top window down.
+        assert!(l.apply(Command::Resize {
+            dx: 0.0,
+            dy: 100.0,
+            from_top: false
+        }));
+        let p = l.arrange(AREA);
+        assert!((rect_of(&p, 1).h - (a.h + 100.0)).abs() < 1e-6);
+        assert!((rect_of(&p, 2).y - (b.y + 100.0)).abs() < 1e-6);
+        // No window above the top one.
+        assert!(!l.apply(Command::Resize {
+            dx: 0.0,
+            dy: 50.0,
+            from_top: true
+        }));
+        assert!(l.apply(Command::AdjustHeight(-0.2)));
+        let p = l.arrange(AREA);
+        let total = rect_of(&p, 1).h + rect_of(&p, 2).h;
+        assert!((rect_of(&p, 1).h - (a.h + 100.0 - 0.2 * total)).abs() < 1e-6);
+        assert!(l.apply(Command::ResetHeight));
+        let p = l.arrange(AREA);
+        assert_eq!(rect_of(&p, 1).h, rect_of(&p, 2).h);
+        assert!(!l.apply(Command::ResetHeight));
+    }
+
+    #[test]
+    fn expanding_centring_and_moving_columns() {
+        let mut l = layout();
+        for i in 1..=3 {
+            l.add_window(WindowId(i));
+        }
+        l.apply(Command::FocusFirst);
+        l.apply(Command::AdjustWidth(-0.2));
+        l.arrange(AREA);
+        // Columns 1 (narrow) and 2 (a half) are in view; 1 grows into the space left.
+        assert!(l.apply(Command::ExpandColumn));
+        let p = l.arrange(AREA);
+        assert_eq!(rect_of(&p, 1).x, 8.0);
+        assert!((rect_of(&p, 2).right() - 1912.0).abs() < 1e-6);
+        assert!(!l.apply(Command::ExpandColumn));
+        l.apply(Command::AdjustWidth(-0.2));
+        l.arrange(AREA);
+        assert!(l.apply(Command::CenterVisible));
+        let p = l.arrange(AREA);
+        let (a, b) = (rect_of(&p, 1), rect_of(&p, 2));
+        assert!(
+            ((a.x - 8.0) - (1912.0 - b.right())).abs() < 1e-6,
+            "{a:?} {b:?}"
+        );
+        assert!(l.apply(Command::MoveLast));
+        assert_eq!(l.windows(), vec![WindowId(2), WindowId(3), WindowId(1)]);
+        assert_eq!(l.focused(), Some(WindowId(1)));
+        assert!(!l.apply(Command::MoveLast));
+        assert!(l.apply(Command::MoveFirst));
+        assert_eq!(l.windows(), vec![WindowId(1), WindowId(2), WindowId(3)]);
     }
 
     #[test]

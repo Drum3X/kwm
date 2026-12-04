@@ -157,6 +157,15 @@ spring = { stiffness = 1000, damping_ratio = 1.0 }
 "Mod+C" = "center-focused"
 "Mod+Minus" = "adjust-width -0.1"
 "Mod+Equal" = "adjust-width +0.1"
+# Scrolling layout, as in niri: height of the focused window in its column, widening the
+# focused column into the free space, centring the columns in view, moving a column to an end.
+"Mod+Shift+Minus" = "adjust-height -0.1"
+"Mod+Shift+Equal" = "adjust-height +0.1"
+"Mod+Ctrl+R" = "reset-height"
+"Mod+Ctrl+F" = "expand-column"
+"Mod+Ctrl+C" = "center-visible-columns"
+"Mod+Shift+Home" = "move-first"
+"Mod+Shift+End" = "move-last"
 
 # Layouts. Mod+Minus / Mod+Equal change the master width in master and the focused split in
 # dwindle; in strip they change the row height. Mod+E turns the focused split in dwindle.

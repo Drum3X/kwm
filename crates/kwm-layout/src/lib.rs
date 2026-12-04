@@ -77,6 +77,18 @@ pub enum Command {
         dy: f64,
         from_top: bool,
     },
+    /// Gives the focused window this much more of its column's height, as a share of it
+    /// (scrolling layout; in strip, of its row's width).
+    AdjustHeight(f64),
+    /// Makes the windows of the focused column share its height equally again.
+    ResetHeight,
+    /// Widens the focused column to fill the space the other visible columns leave.
+    ExpandColumn,
+    /// Centres the columns that are fully in view.
+    CenterVisible,
+    /// Moves the focused column to the start or the end of the strip.
+    MoveFirst,
+    MoveLast,
     /// A touchpad gesture scrolls the view by this many logical pixels (scrolling layout).
     ScrollView(f64),
     /// The gesture ended, moving this many pixels per second; the view settles on a column.

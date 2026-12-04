@@ -470,6 +470,37 @@ Kontrol listesi:
 5. İstersen küçük bir oyun aç; ses ve görüntü gelmeli. (Oyun performansı ve tam ekran ayrıntıları Aşama 7'de.)
 6. Steam'den çık. Bir sonraki X11 programı yine açılabilmeli.
 
+### Kaydırmalı düzen niri ile karşılaştırıldı (2026-12-04)
+
+niri'nin kaydırmalı düzen kodu satır satır incelendi; farklar düzeltildi, eksik komutlar eklendi:
+
+- **Görünüm:** Odaktaki sütun tamamen görünüyorsa görünüm hiç kaymaz; görünmüyorsa hangi kenara hizalamak daha az kaydırma gerektiriyorsa oraya kayar.
+- **Ortalama seçenekleri** (`[layout]` altında): `center_focused_column` ile odaktaki sütun hiç (`never`), her zaman (`always`) ya da önceki sütunla birlikte sığmadığında (`on-overflow`) ortalanır. `always_center_single_column = true` ile tek kalan sütun ortalanır.
+- **Pencere kapanınca:** Sağdaki sütun yerine kayar ve odaklanır. Az önce açıp kapattığın bir pencerede odak ve görünüm açmadan önceki hale döner. Soldaki bir sütun kapanınca odaktaki sütun ekranda yerinden oynamaz. Sağda boşluk kalmaz.
+- **Üç parmakla kaydırma:** Bırakınca görünüm, kaydırmanın hızıyla varacağı yere en yakın oturma noktasına oturur: bir sütunun sol kenarı, sağ kenarı ya da ortası. Kaydırma yönündeki tamamen görünen en uzak sütun odaklanır. Bir ekran genişliği için 1200 birim parmak hareketi gerekir. Bırakmadan önce durursan hız sıfırlanır.
+- **Yeni kısayollar:**
+
+| Tuş | Ne yapar |
+|---|---|
+| Mod+Shift+Eksi / Mod+Shift+Eşittir | Sütundaki odaktaki pencereyi kısaltır / uzatır |
+| Mod+Ctrl+R | Sütundaki pencerelerin yüksekliğini eşitler |
+| Mod+Ctrl+F | Odaktaki sütunu ekrandaki boş alana genişletir |
+| Mod+Ctrl+C | Ekranda görünen sütunları ortalar |
+| Mod+Shift+Home / Mod+Shift+End | Odaktaki sütunu en başa / en sona taşır |
+
+  Fareyle de Mod + sağ tık ile bir pencerenin üst ya da alt kenarından tutup sütun içindeki yüksekliğini değiştirebilirsin.
+
+Kontrol listesi:
+
+1. 4 Konsole aç (yarım genişlik). En sağdakini kapat: üçüncü pencere sağa yaslanmalı ve odaklanmalı, sağda boşluk kalmamalı.
+2. Yeni bir Konsole aç ve hemen kapat: odak ve görünüm önceki hale dönmeli.
+3. Ortadaki bir pencereye geçip kapat: sağındaki pencere yerine kaymalı ve odaklanmalı.
+4. Üç parmakla yavaş ve hızlı kaydır: bırakınca bir sütun kenarına ya da ortasına oturmalı, sıçrama olmamalı.
+5. Mod+[ ile iki pencereyi aynı sütuna al. Mod+Shift+Eşittir ve Mod+Shift+Eksi ile yükseklikler değişmeli, Mod+Ctrl+R eşitlemeli. Mod + sağ tıkla iki pencerenin arasındaki kenarı sürükleyebilmelisin.
+6. Bir pencereyi Mod+Eksi ile daralt, sonra Mod+Ctrl+F ile genişlet: boş alanı doldurmalı.
+7. Mod+Ctrl+C: görünen sütunlar ortalanmalı.
+8. Mod+Shift+Home ve Mod+Shift+End: odaktaki sütun en başa ve en sona gitmeli.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

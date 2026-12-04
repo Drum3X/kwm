@@ -125,6 +125,18 @@ impl FromStr for Action {
                     from_top: false,
                 }))
             }
+            "adjust-height" => {
+                let delta: f64 = arg
+                    .ok_or("adjust-height needs a value such as +0.1")?
+                    .parse()
+                    .map_err(|_| "adjust-height needs a number such as +0.1 or -0.1")?;
+                Ok(Action::Layout(Command::AdjustHeight(delta)))
+            }
+            "reset-height" => layout(Command::ResetHeight),
+            "expand-column" => layout(Command::ExpandColumn),
+            "center-visible-columns" => layout(Command::CenterVisible),
+            "move-first" => layout(Command::MoveFirst),
+            "move-last" => layout(Command::MoveLast),
             "adjust-width" => {
                 let delta: f64 = arg
                     .ok_or("adjust-width needs a value such as +0.1")?
@@ -179,6 +191,12 @@ impl fmt::Display for Action {
                 Command::SetLayout(k) => write!(f, "set-layout {k}"),
                 Command::AdjustMasterCount(d) => write!(f, "master-count {d:+}"),
                 Command::Resize { dx, dy, .. } => write!(f, "resize {dx} {dy}"),
+                Command::AdjustHeight(v) => write!(f, "adjust-height {v:+}"),
+                Command::ResetHeight => f.write_str("reset-height"),
+                Command::ExpandColumn => f.write_str("expand-column"),
+                Command::CenterVisible => f.write_str("center-visible-columns"),
+                Command::MoveFirst => f.write_str("move-first"),
+                Command::MoveLast => f.write_str("move-last"),
                 Command::ScrollView(dx) => write!(f, "scroll-view {dx}"),
                 Command::EndScrollView(v) => write!(f, "end-scroll-view {v}"),
                 Command::ToggleFloating => f.write_str("toggle-floating"),
@@ -231,6 +249,12 @@ mod tests {
             "move-to-workspace-previous",
             "focus-output-left",
             "move-to-output-down",
+            "adjust-height -0.1",
+            "reset-height",
+            "expand-column",
+            "center-visible-columns",
+            "move-first",
+            "move-last",
         ] {
             let a: Action = s.parse().unwrap();
             let again: Action = a.to_string().parse().unwrap();
