@@ -6,14 +6,12 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 
-# Terminals started from a dev shell (nix develop) or by other programs may carry search paths
-# that hide Plasma's services from the private DBus session, and plasmashell then draws
-# nothing. So it always starts again in a clean login environment.
-if [[ "${1:-}" != "--inner" && -z "${KWM_PLASMA_CLEAN:-}" ]]; then
+# Inside a dev shell (nix develop) the search paths are the dev shell's, and plasmashell
+# would not find Plasma's services. Start again with a clean login environment.
+if [[ -n "${IN_NIX_SHELL:-}" && "${1:-}" != "--inner" ]]; then
   exec env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" \
     XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
     DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" TERM="${TERM:-dumb}" \
-    KWM_PLASMA_CLEAN=1 \
     bash -lc 'exec "$0" "$@"' "$repo/scripts/plasma-nested" "$@"
 fi
 "$repo/scripts/run" --help >/dev/null   # build first
@@ -39,11 +37,6 @@ if [[ "${1:-}" != "--inner" ]]; then
     exit 1
   fi
   [[ "$host" == /* ]] && hostwl=$host || hostwl="$XDG_RUNTIME_DIR/$host"
-  # Where the DBus session finds Plasma's services (kactivitymanagerd, kded and others).
-  export XDG_DATA_DIRS="/etc/profiles/per-user/$USER/share:/run/current-system/sw/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
-  # Services the DBus session starts (kactivitymanagerd and others) need a display, or they
-  # abort; they get Plasma's.
-  export WAYLAND_DISPLAY="$hostwl" QT_QPA_PLATFORM=wayland
   echo "logs: $base (kwm.log, plasmashell.log, session.log)"
   systemd-run --user --scope --quiet --unit "$unit" -- \
     dbus-run-session -- "$0" --inner "$base" "$run" "$hostwl" "$@" \
