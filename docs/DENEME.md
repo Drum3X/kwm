@@ -45,7 +45,7 @@ Dışarıdaki dilin değişmesini istemiyorsan kwm'i şu ayar dosyasıyla başla
 scripts/run --config docs/ic-ice.toml
 ```
 
-Bu dosya Shift'li kısayolları Ctrl'li yapar: Alt+Ctrl+H / L sütunu sola / sağa, Alt+Ctrl+J / K pencereyi aşağı / yukarı taşır, Alt+Ctrl+Q kwm'i kapatır (Alt+Ctrl+E bilgisayarında çeviri kısayolu olduğu için Q seçildi). Diğer kısayollar aynı kalır.
+Bu dosya senin `~/.config/kwm/config.toml` dosyanın üstüne eklenir, onu devre dışı bırakmaz. Bu dosya Shift'li kısayolları Ctrl'li yapar: Alt+Ctrl+H / L sütunu sola / sağa, Alt+Ctrl+J / K pencereyi aşağı / yukarı taşır, Alt+Ctrl+Q kwm'i kapatır (Alt+Ctrl+E bilgisayarında çeviri kısayolu olduğu için Q seçildi). Diğer kısayollar aynı kalır.
 
 ### Kontrol listesi
 
@@ -84,6 +84,8 @@ default_width = 0.66667
 "Mod+O" = "spawn konsole"
 "Mod+Return" = "none"
 ```
+
+`--config` ile verilen dosya bu dosyanın yerine geçmez, üstüne eklenir: önce varsayılanlar, sonra `~/.config/kwm/config.toml`, sonra `--config` dosyaları okunur. Aynı ayar birden fazla dosyada varsa sonraki geçerli olur; kısayollar ve kurallar birleşir. Yani `scripts/run --config docs/ic-ice.toml` ile başlatınca kendi ayarların da geçerlidir.
 
 ### Komut satırından yönetme
 

@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 # Builds kwm incrementally in the dev shell and starts it; arguments go to kwm.
 # Usage: scripts/run [kwm arguments...], e.g. scripts/run --config docs/ic-ice.toml
+#
+# kwm itself runs in the caller's environment, not the dev shell's, so programs started inside
+# it get the user's own SHELL, PATH and libraries. Like the Nix package, the binary finds its
+# libraries through an rpath added to a copy of it.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
-exec nix develop "$repo" --quiet -c sh -c \
-  'cargo build --quiet --manifest-path "$0/Cargo.toml" --bin kwm && exec "$0/target/debug/kwm" "$@"' \
-  "$repo" "$@"
+nix develop "$repo" --quiet -c sh -c '
+  set -e
+  cargo build --quiet --manifest-path "$0/Cargo.toml" --bin kwm
+  mkdir -p "$0/target/run"
+  if [ "$0/target/debug/kwm" -nt "$0/target/run/kwm" ]; then
+    cp "$0/target/debug/kwm" "$0/target/run/kwm.new"
+    patchelf --add-rpath "$LD_LIBRARY_PATH" "$0/target/run/kwm.new"
+    mv "$0/target/run/kwm.new" "$0/target/run/kwm"
+  fi
+' "$repo"
+exec "$repo/target/run/kwm" "$@"

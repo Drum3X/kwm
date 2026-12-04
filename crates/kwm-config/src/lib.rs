@@ -139,13 +139,23 @@ impl Config {
         merge(base, user)
     }
 
-    /// Reads `path`; a missing file gives the defaults.
-    pub fn load(path: &Path) -> Result<Self, Error> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => Self::parse(&text).map_err(|e| Error(format!("{}: {e}", path.display()))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(Error(format!("{}: {e}", path.display()))),
+    /// Reads config files in order over the built-in defaults. Later files override earlier
+    /// ones value by value, so a small file can change a few settings of a bigger one; their
+    /// bindings and rules add up. A file marked optional may be missing.
+    pub fn load_files(files: &[(&Path, bool)]) -> Result<Self, Error> {
+        let mut merged = toml::Table::new();
+        for (path, optional) in files {
+            let text = match std::fs::read_to_string(path) {
+                Ok(text) => text,
+                Err(e) if *optional && e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(Error(format!("{}: {e}", path.display()))),
+            };
+            let table: toml::Table =
+                toml::from_str(&text).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+            Self::parse(&text).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+            merge_tables(&mut merged, table);
         }
+        Self::parse(&toml::to_string(&merged).map_err(|e| Error(e.to_string()))?)
     }
 
     /// `$XDG_CONFIG_HOME/kwm/config.toml`, falling back to `~/.config`.
@@ -155,6 +165,20 @@ impl Config {
             .map(std::path::PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".config")))?;
         Some(base.join("kwm").join("config.toml"))
+    }
+}
+
+/// Merges `top` into `base`: tables merge key by key, the `rules` list grows, anything else
+/// is replaced.
+fn merge_tables(base: &mut toml::Table, top: toml::Table) {
+    for (key, value) in top {
+        match (base.get_mut(&key), value) {
+            (Some(toml::Value::Table(b)), toml::Value::Table(t)) => merge_tables(b, t),
+            (Some(toml::Value::Array(b)), toml::Value::Array(t)) if key == "rules" => b.extend(t),
+            (_, value) => {
+                base.insert(key, value);
+            }
+        }
     }
 }
 
@@ -434,6 +458,35 @@ mod tests {
             Some("move-to-workspace 2")
         );
         assert_eq!(bind(&c, Mods { shift: true, ..MOD }, "2"), None);
+    }
+
+    #[test]
+    fn files_layer_over_each_other() {
+        let dir = std::env::temp_dir().join(format!("kwm-config-layers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let user = dir.join("user.toml");
+        let extra = dir.join("extra.toml");
+        std::fs::write(
+            &user,
+            "[layout]\ngap = 4\nouter_gap = 2\n[binds]\n\"Mod+Y\" = \"quit\"\n[[rules]]\napp_id = \"a\"\nworkspace = 2\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &extra,
+            "[layout]\ngap = 6\n[binds]\n\"Mod+Q\" = \"none\"\n[[rules]]\napp_id = \"b\"\nfloating = true\n",
+        )
+        .unwrap();
+        let missing = dir.join("missing.toml");
+        let c = Config::load_files(&[(&missing, true), (&user, true), (&extra, false)]).unwrap();
+        assert_eq!((c.layout.gap, c.layout.outer_gap), (6.0, 2.0));
+        assert_eq!(bind(&c, MOD, "y"), Some(&Action::Quit));
+        assert_eq!(bind(&c, MOD, "q"), None);
+        assert_eq!(c.rules.len(), 2);
+        assert!(Config::load_files(&[(&missing, false)]).is_err());
+        std::fs::write(&extra, "[layout]\ngap = \"wide\"\n").unwrap();
+        let err = Config::load_files(&[(&user, true), (&extra, false)]).unwrap_err();
+        assert!(err.to_string().contains("extra.toml"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

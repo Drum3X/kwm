@@ -29,9 +29,10 @@ struct Cli {
     #[arg(long, value_enum, default_value_t = BackendKind::Winit)]
     backend: BackendKind,
 
-    /// Config file; default is $XDG_CONFIG_HOME/kwm/config.toml.
+    /// Extra config file, read over $XDG_CONFIG_HOME/kwm/config.toml (repeatable; later files
+    /// win).
     #[arg(long)]
-    config: Option<PathBuf>,
+    config: Vec<PathBuf>,
 
     /// Output size for the headless backend.
     #[arg(long, default_value = "1920x1080", value_parser = parse_size)]
@@ -177,15 +178,16 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
 fn run(cli: Cli) -> anyhow::Result<()> {
     init_logging();
 
-    let config_path = cli.config.or_else(kwm_config::Config::default_path);
-    let config = match &config_path {
-        Some(p) => kwm_config::Config::load(p).context("loading config")?,
-        None => kwm_config::Config::default(),
-    };
+    let config_files: Vec<(PathBuf, bool)> = kwm_config::Config::default_path()
+        .map(|p| (p, true))
+        .into_iter()
+        .chain(cli.config.into_iter().map(|p| (p, false)))
+        .collect();
+    let config = load_config(&config_files).context("loading config")?;
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
-    let mut state = State::new(&mut event_loop, display, config, config_path, cli.backend)?;
+    let mut state = State::new(&mut event_loop, display, config, config_files, cli.backend)?;
 
     match cli.backend {
         BackendKind::Winit => backend::winit::init(&mut event_loop, &mut state)?,
@@ -221,4 +223,9 @@ fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
+}
+
+pub fn load_config(files: &[(PathBuf, bool)]) -> Result<kwm_config::Config, kwm_config::Error> {
+    let files: Vec<_> = files.iter().map(|(p, o)| (p.as_path(), *o)).collect();
+    kwm_config::Config::load_files(&files)
 }

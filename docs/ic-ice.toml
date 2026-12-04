@@ -1,6 +1,6 @@
 # Settings for trying kwm nested inside Plasma when Alt+Shift switches the keyboard layout:
 # the Mod+Shift bindings move to Mod+Ctrl so the outer Plasma does not see Alt+Shift.
-# Usage: nix run . -- --config docs/ic-ice.toml
+# Usage: scripts/run --config docs/ic-ice.toml (read over ~/.config/kwm/config.toml)
 
 [binds]
 "Mod+Shift+E" = "none"
