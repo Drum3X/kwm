@@ -112,6 +112,7 @@ impl State {
             self.relayout();
         }
         let items = self.render_items();
+        let banner = self.banner();
         let output_loc = self
             .space
             .outputs()
@@ -127,6 +128,8 @@ impl State {
             &items,
             output_loc,
             data.output.current_scale().fractional_scale(),
+            banner.as_ref(),
+            data.output.current_mode().map_or(0, |m| m.size.w),
         );
         let rendered = {
             let (renderer, mut framebuffer) = match data.backend.bind() {

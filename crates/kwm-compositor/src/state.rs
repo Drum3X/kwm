@@ -104,6 +104,10 @@ pub struct State {
     pub closing: Vec<crate::anim::Closing>,
     /// The last picture of each window on screen, for the closing animation.
     pub snapshots: HashMap<WindowId, crate::snapshot::Snapshot>,
+    pub notice: Option<crate::notice::Notice>,
+    pub fonts: crate::notice::Fonts,
+    /// Modification time and length of the config file when last read, to notice edits.
+    pub config_stamp: Option<(std::time::SystemTime, u64)>,
     /// When the animation clock last restarted, and its reading then.
     pub anim_epoch: (Instant, std::time::Duration),
     pub windows: HashMap<WindowId, Window>,
@@ -229,6 +233,9 @@ impl State {
             workspace_switch: None,
             closing: Vec::new(),
             snapshots: HashMap::new(),
+            notice: None,
+            fonts: crate::notice::Fonts::default(),
+            config_stamp: None,
             anim_epoch: (Instant::now(), std::time::Duration::ZERO),
             windows: HashMap::new(),
             placements: Vec::new(),
@@ -286,24 +293,93 @@ impl State {
             .collect()
     }
 
+    pub fn config_file_stamp(&self) -> Option<(std::time::SystemTime, u64)> {
+        let meta = std::fs::metadata(self.config_path.as_ref()?).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    }
+
+    /// Reloads the config when its file changed since it was last read. Called on a timer:
+    /// editors often replace the file instead of writing into it, which file watches miss.
+    pub fn check_config_file(&mut self) {
+        let stamp = self.config_file_stamp();
+        if stamp != self.config_stamp {
+            self.config_stamp = stamp;
+            self.reload_config();
+        }
+    }
+
+    pub fn show_notice(&mut self, kind: crate::notice::NoticeKind, text: impl Into<String>) {
+        self.notice = Some(crate::notice::Notice::new(kind, text));
+    }
+
+    /// Reads the config file again and applies it. A broken file leaves the current settings
+    /// in place and shows the error on screen until it is fixed.
     pub fn reload_config(&mut self) {
+        use crate::notice::NoticeKind;
         let Some(path) = self.config_path.clone() else {
             return;
         };
-        match Config::load(&path) {
-            Ok(config) => {
-                self.restart_anim_clock();
-                self.workspaces.set_settings(config.layout.clone());
-                self.workspaces
-                    .set_defaults(config.default_layout, config.workspaces.layouts.clone());
-                self.workspaces.set_count(config.workspaces.count);
-                self.config = config;
-                self.binds = self.resolve_binds();
-                self.needs_relayout = true;
-                tracing::info!("config reloaded");
+        self.config_stamp = self.config_file_stamp();
+        let config = match Config::load(&path) {
+            Ok(config) => config,
+            Err(e) => {
+                tracing::warn!("config not reloaded: {e}");
+                self.show_notice(
+                    NoticeKind::Error,
+                    format!("Config error, old settings kept:\n{e}"),
+                );
+                return;
             }
-            Err(e) => tracing::warn!("config not reloaded: {e}"),
+        };
+        self.restart_anim_clock();
+        self.workspaces.set_settings(config.layout.clone());
+        self.workspaces
+            .set_defaults(config.default_layout, config.workspaces.layouts.clone());
+        self.workspaces.set_count(config.workspaces.count);
+        if config.keyboard != self.config.keyboard {
+            self.apply_keyboard(&config.keyboard);
         }
+        self.config = config;
+        self.binds = self.resolve_binds();
+        self.needs_relayout = true;
+        tracing::info!("config reloaded");
+        self.show_notice(NoticeKind::Info, "Config reloaded");
+    }
+
+    fn apply_keyboard(&mut self, kb: &kwm_config::Keyboard) {
+        let keyboard = self.seat.get_keyboard().expect("seat has a keyboard");
+        let xkb = XkbConfig {
+            layout: &kb.layout,
+            variant: &kb.variant,
+            options: (!kb.options.is_empty()).then(|| kb.options.clone()),
+            ..XkbConfig::default()
+        };
+        if let Err(e) = keyboard.set_xkb_config(self, xkb) {
+            tracing::warn!("keyboard settings not applied: {e:?}");
+            self.show_notice(
+                crate::notice::NoticeKind::Error,
+                format!("Keyboard settings not applied: {e:?}"),
+            );
+        }
+        keyboard.change_repeat_info(kb.repeat_rate, kb.repeat_delay);
+    }
+
+    /// The banner to draw on an output `width` physical pixels wide, if there is one.
+    pub fn notice_picture(
+        &mut self,
+        width: i32,
+        scale: i32,
+    ) -> Option<(
+        smithay::backend::renderer::element::memory::MemoryRenderBuffer,
+        (i32, i32),
+    )> {
+        if self.notice.as_ref().is_some_and(|n| n.expired()) {
+            self.notice = None;
+        }
+        let notice = self.notice.as_mut()?;
+        let max = (width - 32 * scale).max(64) as u32;
+        let (buffer, size) = notice.picture(&mut self.fonts, max, scale);
+        Some((buffer.clone(), size))
     }
 
     /// Registers a new window. It is placed on its first commit, once the client has sent its

@@ -5,10 +5,12 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Bind, ExportMem, ImportAll, Offscreen, Renderer, Texture, TextureMapping,
+            Bind, ExportMem, ImportAll, ImportMem, Offscreen, Renderer, Texture, TextureMapping,
             damage::OutputDamageTracker,
             element::{
-                Kind, render_elements,
+                Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                render_elements,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 texture::TextureRenderElement,
                 utils::RescaleRenderElement,
@@ -26,8 +28,12 @@ use crate::{
     state::State,
 };
 
+/// A notice banner and its size in physical pixels.
+pub type Banner = (MemoryRenderBuffer, (i32, i32));
+
 render_elements! {
-    pub OutputElement<R> where R: ImportAll;
+    pub OutputElement<R> where R: ImportAll + ImportMem;
+    Notice=MemoryRenderBufferRenderElement<R>,
     Window=RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
     Snapshot=RescaleRenderElement<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
 }
@@ -41,13 +47,32 @@ pub fn output_elements<R>(
     items: &[RenderItem],
     output_loc: Point<i32, Logical>,
     output_scale: f64,
+    notice: Option<&Banner>,
+    output_width: i32,
 ) -> Vec<OutputElement<R>>
 where
-    R: Renderer + ImportAll,
-    R::TextureId: Clone + Texture + 'static,
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Texture + Send + 'static,
 {
     let scale = Scale::from(output_scale);
     let mut popups = Vec::new();
+    if let Some((buffer, (w, _))) = notice {
+        let top = (16.0 * output_scale).round();
+        let at =
+            Point::<f64, smithay::utils::Physical>::from((((output_width - w) / 2) as f64, top));
+        match MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            at,
+            buffer,
+            None,
+            None,
+            None,
+            Kind::Unspecified,
+        ) {
+            Ok(e) => popups.push(OutputElement::Notice(e)),
+            Err(e) => tracing::warn!("cannot draw the notice: {e:?}"),
+        }
+    }
     let mut windows = Vec::new();
     for item in items.iter().rev() {
         let [x, y, w, h] = item.rect;
@@ -125,15 +150,26 @@ where
 }
 
 impl State {
+    /// The notice banner for the first output, if one is showing.
+    pub fn banner(&mut self) -> Option<Banner> {
+        let output = self.space.outputs().next()?.clone();
+        let width = output.current_mode()?.size.w;
+        self.notice_picture(width, output.current_scale().integer_scale())
+    }
+
     pub fn screenshot(&mut self, path: &Path) -> anyhow::Result<()> {
         let items = self.render_items();
+        let banner = self.banner();
         let (width, height, rgba) = match &mut self.backend {
-            Backend::Headless(data) => capture::<
-                _,
-                smithay::reexports::pixman::Image<'static, 'static>,
-            >(
-                &mut data.renderer, &data.output, &self.space, &items
-            )?,
+            Backend::Headless(data) => {
+                capture::<_, smithay::reexports::pixman::Image<'static, 'static>>(
+                    &mut data.renderer,
+                    &data.output,
+                    &self.space,
+                    &items,
+                    banner.as_ref(),
+                )?
+            }
             Backend::Winit(data) => {
                 let output = data.output.clone();
                 capture::<_, smithay::backend::renderer::gles::GlesRenderbuffer>(
@@ -141,6 +177,7 @@ impl State {
                     &output,
                     &self.space,
                     &items,
+                    banner.as_ref(),
                 )?
             }
             Backend::None => bail!("no output yet"),
@@ -155,10 +192,11 @@ fn capture<R, T>(
     output: &Output,
     space: &smithay::desktop::Space<smithay::desktop::Window>,
     items: &[RenderItem],
+    banner: Option<&Banner>,
 ) -> anyhow::Result<(u32, u32, Vec<u8>)>
 where
-    R: Renderer + ImportAll + Offscreen<T> + Bind<T> + ExportMem,
-    R::TextureId: Clone + Texture + 'static,
+    R: Renderer + ImportAll + ImportMem + Offscreen<T> + Bind<T> + ExportMem,
+    R::TextureId: Clone + Texture + Send + 'static,
     R::Error: Send + Sync + 'static,
 {
     let mode = output
@@ -177,6 +215,8 @@ where
         items,
         output_loc,
         output.current_scale().fractional_scale(),
+        banner,
+        mode.size.w,
     );
     let mut framebuffer = renderer.bind(&mut buffer).context("binding the buffer")?;
     let mut tracker = OutputDamageTracker::new(mode.size, 1.0, smithay::utils::Transform::Normal);

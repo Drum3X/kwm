@@ -3,6 +3,7 @@ mod backend;
 mod handlers;
 mod input;
 mod ipc;
+mod notice;
 mod render;
 mod snapshot;
 mod spawn;
@@ -10,12 +11,21 @@ mod state;
 
 use std::path::PathBuf;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use clap::{Parser, Subcommand, ValueEnum};
 use kwm_ipc::{Reply, Request};
-use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
+use smithay::reexports::{
+    calloop::{
+        EventLoop,
+        timer::{TimeoutAction, Timer},
+    },
+    wayland_server::Display,
+};
 
 use crate::state::State;
+
+/// How often kwm looks at the config file for changes.
+const CONFIG_CHECK: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Parser)]
 #[command(
@@ -60,6 +70,8 @@ enum Cmd {
         #[command(subcommand)]
         request: MsgCmd,
     },
+    /// Check a config file without starting kwm; default is $XDG_CONFIG_HOME/kwm/config.toml.
+    CheckConfig { path: Option<PathBuf> },
 }
 
 #[derive(Subcommand)]
@@ -99,6 +111,7 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Some(Cmd::Msg { json, request }) => msg(json, request),
+        Some(Cmd::CheckConfig { path }) => check_config(path.or(cli.config)),
         None => run(cli),
     }
 }
@@ -180,14 +193,33 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     init_logging();
 
     let config_path = cli.config.or_else(kwm_config::Config::default_path);
-    let config = match &config_path {
-        Some(p) => kwm_config::Config::load(p).context("loading config")?,
-        None => kwm_config::Config::default(),
+    // A broken config never stops kwm: it starts with the defaults and shows the error.
+    let (config, config_error) = match config_path.as_deref().map(kwm_config::Config::load) {
+        Some(Ok(config)) => (config, None),
+        Some(Err(e)) => {
+            tracing::warn!("config not loaded, using the defaults: {e}");
+            (kwm_config::Config::default(), Some(e))
+        }
+        None => (kwm_config::Config::default(), None),
     };
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
     let mut state = State::new(&mut event_loop, display, config, config_path, cli.backend)?;
+    state.config_stamp = state.config_file_stamp();
+    if let Some(e) = config_error {
+        state.show_notice(
+            notice::NoticeKind::Error,
+            format!("Config error, using the defaults:\n{e}"),
+        );
+    }
+    event_loop
+        .handle()
+        .insert_source(Timer::from_duration(CONFIG_CHECK), |_, _, state| {
+            state.check_config_file();
+            TimeoutAction::ToDuration(CONFIG_CHECK)
+        })
+        .map_err(|e| anyhow::anyhow!("config timer: {e}"))?;
 
     match cli.backend {
         BackendKind::Winit => backend::winit::init(&mut event_loop, &mut state)?,
@@ -223,4 +255,20 @@ fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
+}
+
+fn check_config(path: Option<PathBuf>) -> anyhow::Result<()> {
+    let Some(path) = path.or_else(kwm_config::Config::default_path) else {
+        bail!("no config path: set XDG_CONFIG_HOME or HOME");
+    };
+    if !path.exists() {
+        println!(
+            "{} does not exist; kwm would use the defaults",
+            path.display()
+        );
+        return Ok(());
+    }
+    kwm_config::Config::load(&path)?;
+    println!("{} is valid", path.display());
+    Ok(())
 }

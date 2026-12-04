@@ -1,5 +1,7 @@
 # kwm default configuration. A user file at $XDG_CONFIG_HOME/kwm/config.toml is merged over
 # this one: set a value to change it, bind a key to "none" to remove a default binding.
+# kwm applies the user file as soon as it is saved; errors show at the top of the screen and
+# the old settings stay. `kwm check-config` checks a file without starting kwm.
 
 # Programs started once the compositor is ready.
 startup = []

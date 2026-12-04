@@ -93,7 +93,7 @@ kwm'in içinde açılan her programda `KWM_SOCKET` değişkeni tanımlıdır. Bu
 
 ## Aşama 2 (devam ediyor)
 
-Aşama 2 parça parça geliyor. Her parça eklenince burası güncellenir. Başlatma aynı: `scripts/run`.
+Aşama 2'nin bütün parçaları eklendi. Başlatma aynı: `scripts/run`.
 
 ### 2.1: Layout değiştirme, master ve monocle
 
@@ -336,6 +336,22 @@ Kontrol listesi:
    ```
    Pencereler kenardan kayarak açılmalı, çalışma alanı dikey kaymalı, taşınan pencereler hedefi biraz geçip geri gelmeli (yaylanma).
 4. `slowdown = 10` ile yavaş çekimde bak; takılan ya da yanlış yerden başlayan bir hareket görürsen söyle.
+
+### 2.7: Ayarların kendiliğinden yüklenmesi ve ekranda hata
+
+- `~/.config/kwm/config.toml` dosyasını kaydettiğin anda kwm yeni ayarları uygular; yeniden başlatmana ya da bir tuşa basmana gerek yok. Klavye düzeni ve tuş tekrar hızı da artık anında değişir.
+- Ayar başarıyla yüklenince ekranın üstünde birkaç saniye yeşil bir "Config reloaded" şeridi çıkar.
+- Dosyada bir hata varsa kwm çökmez, eski ayarlarla çalışmaya devam eder. Ekranın üstünde hatanın kendisini (hangi satır, ne bekleniyordu) gösteren kırmızı bir şerit çıkar ve sen düzeltene kadar kalır.
+- kwm bozuk bir ayar dosyasıyla başlatılırsa da açılır: varsayılan ayarları kullanır ve hatayı gösterir.
+- kwm'i başlatmadan bir ayar dosyasını kontrol etmek için: `~/Projects/kwm/scripts/run check-config` (başka bir dosya için sonuna yolunu yaz).
+
+Kontrol listesi:
+
+1. kwm açıkken ayar dosyanda örneğin `[layout]` altına `gap = 20` yaz ve kaydet. Yeşil şerit çıkmalı, pencerelerin arası hemen açılmalı.
+2. Dosyaya bilerek bir hata yaz (örneğin `gap = "geniş"`) ve kaydet. Kırmızı şeritte hata satırıyla görünmeli, kwm çalışmaya devam etmeli, düzen değişmemeli.
+3. Hatayı düzelt ve kaydet; kırmızı şerit yeşile dönüp kaybolmalı.
+4. Dosyada hata varken kwm'i kapatıp yeniden başlat; varsayılan ayarlarla açılıp kırmızı şeridi göstermeli.
+5. `scripts/run check-config` çalıştır; dosyan geçerliyse "is valid" yazmalı.
 
 ## Bir sorun görünce
 

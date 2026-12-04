@@ -135,6 +135,17 @@ impl Kwm {
         Image::read(&path)
     }
 
+    /// Waits until a screenshot satisfies `ok`.
+    fn wait_for(&self, ok: impl Fn(&Image) -> bool, what: &str) {
+        if wait_for(Duration::from_secs(10), || {
+            ok(&self.screenshot()).then_some(())
+        })
+        .is_none()
+        {
+            panic!("never saw {what}");
+        }
+    }
+
     /// Waits until the rendered output shows `want` at each point.
     fn wait_for_pixels(&self, want: &[((u32, u32), [u8; 3])]) {
         let ok = wait_for(Duration::from_secs(10), || {
@@ -733,4 +744,56 @@ fn closing_windows_and_animation_styles() {
         "red still covers the top, so it did not go sideways"
     );
     assert!(close(shot.rgb(320, 650), CLEAR), "red has moved up");
+}
+
+fn reddish([r, g, b]: [u8; 3]) -> bool {
+    r > 100 && g < 80 && b < 80
+}
+
+fn greenish([r, g, b]: [u8; 3]) -> bool {
+    g > 80 && r < 60 && b < 90
+}
+
+#[test]
+fn config_reloads_by_itself_and_errors_show_on_screen() {
+    let kwm = Kwm::start("hot-reload", "");
+    let cfg = kwm.dir.join("cfg/kwm/config.toml");
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+
+    // No reload command: kwm notices the file changed.
+    std::fs::write(&cfg, "[layout]\nouter_gap = 40\n").unwrap();
+    kwm.expect_geometry("red", (40, 40, 596, 640));
+    kwm.wait_for(
+        |shot| greenish(shot.rgb(640, 30)),
+        "a green 'reloaded' banner",
+    );
+
+    // A broken file keeps the old settings and shows the error until it is fixed.
+    std::fs::write(&cfg, "[layout]\nouter_gap = \"wide\"\n").unwrap();
+    kwm.wait_for(|shot| reddish(shot.rgb(640, 30)), "a red error banner");
+    assert_eq!(
+        kwm.send(Request::Version),
+        Reply::Version {
+            version: env!("CARGO_PKG_VERSION").into()
+        }
+    );
+    kwm.expect_geometry("red", (40, 40, 596, 640));
+    std::thread::sleep(Duration::from_millis(3000));
+    assert!(reddish(kwm.screenshot().rgb(640, 30)), "errors stay up");
+
+    std::fs::write(&cfg, "[layout]\nouter_gap = 20\n").unwrap();
+    kwm.expect_geometry("red", (20, 20, 616, 680));
+    kwm.wait_for(
+        |shot| greenish(shot.rgb(640, 30)),
+        "the error replaced by 'reloaded'",
+    );
+}
+
+#[test]
+fn a_broken_config_at_start_falls_back_to_the_defaults() {
+    let kwm = Kwm::start("broken-start", "[layout]\ngap = [1, 2]\n");
+    kwm.wait_for(|shot| reddish(shot.rgb(640, 30)), "a red error banner");
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
 }
