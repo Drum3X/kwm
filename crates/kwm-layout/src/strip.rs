@@ -62,12 +62,7 @@ impl Layout for Strip {
             Command::ConsumeOrExpel(Direction::Right | Direction::Down) => {
                 Command::ConsumeOrExpel(Direction::Right)
             }
-            Command::Resize { dx, dy, left, top } => Command::Resize {
-                dx: dy,
-                dy: dx,
-                left: top,
-                top: left,
-            },
+            Command::Resize { dx, dy } => Command::Resize { dx: dy, dy: dx },
             other => other,
         };
         self.inner.apply(cmd)
@@ -91,6 +86,10 @@ impl Layout for Strip {
     fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
         self.inner.swap_windows(a, b)
     }
+
+    fn end_resize(&mut self) {
+        self.inner.end_resize();
+    }
     fn reorder(&mut self, order: &[WindowId]) {
         self.inner.reorder(order);
     }
@@ -105,35 +104,23 @@ mod tests {
     }
 
     #[test]
-    fn the_held_edge_follows_the_pointer_both_ways() {
+    fn resizing_keeps_the_row_start_still_until_it_ends() {
         let area = Rect::new(0.0, 0.0, 1000.0, 800.0);
         let mut l = Strip::new(Settings::default());
         l.add_window(WindowId(1));
         l.add_window(WindowId(2));
         let start = rect(&l.arrange(area), 2);
-        let mut last = start;
-        // Held by its top edge: up grows it, then back down shrinks it below where it began.
-        for dy in [-60.0, -60.0, 60.0, 60.0, 60.0] {
-            assert!(l.apply(Command::Resize {
-                dx: 0.0,
-                dy: -dy,
-                left: false,
-                top: true,
-            }));
+        // Like niri: the row's top stays where it is and only its height changes, both ways.
+        for (grow, want) in [(120.0, 120.0), (-200.0, -80.0)] {
+            assert!(l.apply(Command::Resize { dx: 0.0, dy: grow }));
             let r = rect(&l.arrange(area), 2);
-            assert!(
-                (r.bottom() - start.bottom()).abs() < 1e-6,
-                "{r:?} vs {start:?}"
-            );
-            assert!(
-                (r.y - (last.y + dy)).abs() < 1.0,
-                "{r:?} after {dy} from {last:?}"
-            );
-            last = r;
+            assert_eq!(r.y, start.y, "{r:?}");
+            assert!((r.h - (start.h + want)).abs() < 1.0, "{r:?}");
         }
-        // Any other command lets the view settle again.
-        l.apply(Command::FocusFirst);
+        // Afterwards the view settles the normal way: everything fits, so rows start at the top.
+        l.end_resize();
         assert_eq!(rect(&l.arrange(area), 1).y, 8.0);
+        assert!(l.arrange(area).iter().all(|p| p.visible));
     }
 
     #[test]

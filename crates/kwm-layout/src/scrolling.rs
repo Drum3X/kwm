@@ -36,9 +36,9 @@ pub struct Scrolling {
     active: usize,
     /// Strip x coordinate shown at the left edge of the working area (inside the outer gap).
     view_offset: f64,
-    /// While a column is resized by its edge: the column, where its other edge sits on screen,
-    /// and whether that is its right edge. The view follows it until the next other command.
-    pin: Option<(usize, f64, bool)>,
+    /// While a column is resized with the mouse: the column and where its left edge sits on
+    /// screen. The view keeps it there until the resize ends, as in niri.
+    pin: Option<(usize, f64)>,
     settings: Settings,
     /// Usable width from the last `arrange`, used to turn fixed widths into proportions.
     last_usable_width: f64,
@@ -103,11 +103,11 @@ impl Scrolling {
             return;
         }
         let xs = self.column_xs(usable);
-        if let Some((i, kept, right)) = self.pin
+        if let Some((i, kept)) = self.pin
             && let Some(&(cx, cw)) = xs.get(i)
         {
-            let pinned = if right { cx + cw } else { cx } - kept;
-            self.view_offset = pinned.max(cx - (usable - cw).max(0.0)).min(cx);
+            let pinned = cx - kept;
+            self.view_offset = pinned.max(cx - usable + 1.0).min(cx + cw - 1.0);
             return;
         }
         let (last_x, last_w) = xs[xs.len() - 1];
@@ -227,15 +227,15 @@ impl Layout for Scrolling {
             return false;
         }
         let n = self.columns.len();
-        if let Command::Resize { dx, left, .. } = cmd {
+        if let Command::Resize { dx, .. } = cmd {
             let usable = self.last_usable_width;
             if dx == 0.0 || usable <= 0.0 {
                 return false;
             }
-            let (cx, cw) = self.column_xs(usable)[self.active];
-            let kept = if left { cx + cw } else { cx } - self.view_offset;
-            let changed = self.apply(Command::AdjustWidth(dx / usable));
-            self.pin = Some((self.active, kept, left));
+            let (cx, _) = self.column_xs(usable)[self.active];
+            let kept = cx - self.view_offset;
+            let changed = self.apply(Command::AdjustWidth(dx / (usable + self.settings.gap)));
+            self.pin = Some((self.active, kept));
             return changed;
         }
         self.pin = None;
@@ -376,6 +376,10 @@ impl Layout for Scrolling {
         self.columns[cb].windows[wb] = a;
         self.focus_window(a)
     }
+    fn end_resize(&mut self) {
+        self.pin = None;
+    }
+
     fn reorder(&mut self, order: &[WindowId]) {
         self.pin = None;
         let focus = self.focused();

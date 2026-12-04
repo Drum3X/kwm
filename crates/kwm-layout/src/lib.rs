@@ -66,13 +66,9 @@ pub enum Command {
     SwitchFocusFloating,
     /// Grows the focused window by this many logical pixels in each direction (negative
     /// shrinks), as far as the layout lets it. Mouse resizing sends this.
-    /// `left` and `top` say the window is held by its left or top edge, so the opposite edge
-    /// should stay where it is on screen where the layout can manage that.
     Resize {
         dx: f64,
         dy: f64,
-        left: bool,
-        top: bool,
     },
 }
 
@@ -134,6 +130,9 @@ pub trait Layout {
     fn reorder(&mut self, order: &[WindowId]);
     /// Swaps the places of two windows and focuses `a`. Returns false when either is missing.
     fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool;
+    /// A mouse resize has ended. Scrolling layouts keep the view still while one goes on, as
+    /// niri does, and bring the window into view afterwards.
+    fn end_resize(&mut self) {}
 }
 
 /// Swaps two windows in a list; false when either is missing or they are the same.

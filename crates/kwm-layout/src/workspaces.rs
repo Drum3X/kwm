@@ -225,6 +225,10 @@ impl Layout for Workspaces {
     fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
         self.list[self.active].swap_windows(a, b)
     }
+
+    fn end_resize(&mut self) {
+        self.list[self.active].end_resize();
+    }
 }
 
 #[cfg(test)]

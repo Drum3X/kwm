@@ -436,6 +436,10 @@ impl Layout for Workspace {
         self.active.reorder(&tiled);
     }
 
+    fn end_resize(&mut self) {
+        self.active.end_resize();
+    }
+
     fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
         if self.is_floating(a) || self.is_floating(b) {
             return false;
@@ -583,8 +587,6 @@ mod tests {
             let grew = w.apply(Command::Resize {
                 dx: 100.0,
                 dy: 100.0,
-                left: false,
-                top: false,
             });
             let r2 = at(&w.arrange(area), 2);
             match kind {
@@ -618,6 +620,7 @@ mod tests {
         Remove(usize),
         Focus(usize),
         Swap(usize, usize),
+        EndResize,
         Cmd(Command),
     }
 
@@ -646,18 +649,14 @@ mod tests {
             (-2i32..3).prop_map(Command::AdjustMasterCount),
             kind.prop_map(Command::SetLayout),
             (-1isize..2).prop_map(Command::CycleLayout),
-            (-300.0f64..300.0, -300.0f64..300.0).prop_map(|(dx, dy)| Command::Resize {
-                dx,
-                dy,
-                left: dx < 0.0,
-                top: dy > 0.0
-            }),
+            (-300.0f64..300.0, -300.0f64..300.0).prop_map(|(dx, dy)| Command::Resize { dx, dy }),
         ];
         prop_oneof![
             3 => Just(Op::Add),
             1 => any::<usize>().prop_map(Op::Remove),
             1 => any::<usize>().prop_map(Op::Focus),
             1 => (any::<usize>(), any::<usize>()).prop_map(|(a, b)| Op::Swap(a, b)),
+            1 => Just(Op::EndResize),
             6 => cmd.prop_map(Op::Cmd),
         ]
     }
@@ -684,6 +683,7 @@ mod tests {
                     Op::Focus(i) if !live.is_empty() => {
                         prop_assert!(ws.focus_window(live[i % live.len()]));
                     }
+                    Op::EndResize => ws.end_resize(),
                     Op::Swap(i, j) if !live.is_empty() => {
                         let (a, b) = (live[i % live.len()], live[j % live.len()]);
                         let order = ws.windows();

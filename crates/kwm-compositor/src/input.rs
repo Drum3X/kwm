@@ -237,6 +237,10 @@ impl State {
                 if drag.kind == DragKind::SwapTiled {
                     self.drop_swapped(drag.id, pointer.current_location());
                 }
+                if let DragKind::ResizeTiled(..) = drag.kind {
+                    self.workspaces.end_resize();
+                    self.needs_relayout = true;
+                }
             }
             return;
         }
@@ -319,8 +323,6 @@ impl State {
                 let grow = Command::Resize {
                     dx: (pos.x - drag.last.x) * ex as f64,
                     dy: (pos.y - drag.last.y) * ey as f64,
-                    left: ex < 0,
-                    top: ey < 0,
                 };
                 if self.workspaces.focused() == Some(drag.id) && self.workspaces.apply(grow) {
                     self.needs_relayout = true;
