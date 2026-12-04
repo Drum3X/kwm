@@ -1,9 +1,11 @@
 name: CI
 
+# Runs only when a whole stage of docs/ROADMAP.md is finished (owner's rule, 2026-12-04):
+# push a tag such as `stage-2`, or start it by hand from the Actions tab.
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags: ["stage-*"]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

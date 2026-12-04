@@ -155,7 +155,7 @@ Deneme adımları: [docs/DENEME.md](DENEME.md). Ek olarak yapılanlar: ekransız
 
 ### Aşama 2: Layout motoru ve animasyon
 
-Parçalar: 2.1 layout değiştirme, master ve monocle (2026-12-04 tamamlandı ve onaylandı); 2.2 dwindle ve strip (2026-12-04 tamamlandı ve onaylandı); 2.3 çalışma alanları (2026-12-04 tamamlandı; iç içe denemede kendi workspace'leri, Aşama 4'te KDE sanal masaüstlerine bağlanacak); 2.4 kayan pencereler ve pencere kuralları; 2.5 geri alma; 2.6 animasyon; 2.7 config hot reload ve ekranda hata gösterme.
+Parçalar: 2.1 layout değiştirme, master ve monocle (2026-12-04 tamamlandı ve onaylandı); 2.2 dwindle ve strip (2026-12-04 tamamlandı ve onaylandı); 2.3 çalışma alanları (2026-12-04 tamamlandı ve onaylandı; iç içe denemede kendi workspace'leri, Aşama 4'te KDE sanal masaüstlerine bağlanacak); 2.4 kayan pencereler ve pencere kuralları; 2.5 geri alma; 2.6 animasyon; 2.7 config hot reload ve ekranda hata gösterme.
 
 - Beş layout'un hepsi, workspace başına layout seçimi ve geçişler.
 - Kayan pencere katmanı, pencere kuralları, gap'ler ve geri alma.

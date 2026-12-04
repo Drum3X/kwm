@@ -14,6 +14,8 @@ kwm is a Rust + Smithay Wayland compositor that replaces KWin in KDE Plasma. All
 - Keep comments to what the code cannot say itself.
 - Docs in `docs/` are written in Turkish, in plain language. Code, identifiers, commit messages and this file are in English.
 - Commit and push on your own, without asking, once the checks above pass: one commit per finished, tested piece of work, pushed to `origin main` (owner's standing rule, 2026-12-03). Never force-push or rewrite pushed history.
+- GitHub CI runs only for finished stages, not on every push (owner's rule, 2026-12-04). When a whole stage of `docs/ROADMAP.md` is done and approved, tag that commit `stage-N` and push the tag; that runs CI. Until then the local checks above are the gate.
+- After each finished piece, also write the manual test steps in the chat reply, not only in `docs/DENEME.md` (owner's rule, 2026-12-04).
 
 ## Layout
 
