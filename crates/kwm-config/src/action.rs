@@ -105,7 +105,11 @@ impl FromStr for Action {
                 let [dx, dy] = nums[..] else {
                     return Err("resize needs two numbers of pixels such as 40 0".into());
                 };
-                Ok(Action::Layout(Command::Resize { dx, dy }))
+                Ok(Action::Layout(Command::Resize {
+                    dx,
+                    dy,
+                    from_top: false,
+                }))
             }
             "adjust-width" => {
                 let delta: f64 = arg

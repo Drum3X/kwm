@@ -66,9 +66,12 @@ pub enum Command {
     SwitchFocusFloating,
     /// Grows the focused window by this many logical pixels in each direction (negative
     /// shrinks), as far as the layout lets it. Mouse resizing sends this.
+    /// `from_top` says the window is held by its top edge; layouts that move an edge shared
+    /// with a neighbour use it to pick the neighbour above rather than below.
     Resize {
         dx: f64,
         dy: f64,
+        from_top: bool,
     },
 }
 

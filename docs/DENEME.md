@@ -245,7 +245,7 @@ Alt'ı basılı tutarak fareyle döşenmiş pencereleri de yönetebilirsin:
 | Alt + sol tıkla sürükle | Pencere fareyi takip eder; bıraktığın yerdeki pencereyle yer değiştirir. Boş yere bırakırsan yerine döner |
 | Alt + sağ tıkla sürükle | Pencereyi tuttuğun köşeye doğru büyütür ya da küçültür |
 
-Boyutlandırma niri'deki gibi çalışır: sürüklerken görünüm kaymaz, sütunun (strip'te satırın) başladığı kenar yerinde kalır ve yalnızca boyut değişir; bırakınca görünüm pencereyi tam gösterecek şekilde yerleşir. Boyutlandırma her layout'ta farklı bir şeyi değiştirir: scrolling'de sütun genişliğini, strip'te satır yüksekliğini, master'da ana alanın genişliğini, dwindle'da pencerenin bulunduğu bölmeleri (köşeden tutunca iki yönde birden). monocle'da boyutlandırılacak bir şey yoktur.
+Boyutlandırma niri'deki gibi çalışır: sürüklerken görünüm kaymaz, sütunun (strip'te satırın) başladığı kenar yerinde kalır ve yalnızca boyut değişir; bırakınca görünüm pencereyi tam gösterecek şekilde yerleşir. Boyutlandırma her layout'ta farklı bir şeyi değiştirir: scrolling'de sütun genişliğini, strip'te satır yüksekliğini, master'da ana alanın genişliğini ve dikey sürükleyince aynı sütundaki komşusuyla arasındaki sınırı, dwindle'da pencerenin bulunduğu bölmeleri (köşeden tutunca iki yönde birden). monocle'da boyutlandırılacak bir şey yoktur.
 
 Kontrol listesi:
 

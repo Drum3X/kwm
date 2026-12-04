@@ -62,7 +62,11 @@ impl Layout for Strip {
             Command::ConsumeOrExpel(Direction::Right | Direction::Down) => {
                 Command::ConsumeOrExpel(Direction::Right)
             }
-            Command::Resize { dx, dy } => Command::Resize { dx: dy, dy: dx },
+            Command::Resize { dx, dy, from_top } => Command::Resize {
+                dx: dy,
+                dy: dx,
+                from_top,
+            },
             other => other,
         };
         self.inner.apply(cmd)
@@ -112,7 +116,11 @@ mod tests {
         let start = rect(&l.arrange(area), 2);
         // Like niri: the row's top stays where it is and only its height changes, both ways.
         for (grow, want) in [(120.0, 120.0), (-200.0, -80.0)] {
-            assert!(l.apply(Command::Resize { dx: 0.0, dy: grow }));
+            assert!(l.apply(Command::Resize {
+                dx: 0.0,
+                dy: grow,
+                from_top: true
+            }));
             let r = rect(&l.arrange(area), 2);
             assert_eq!(r.y, start.y, "{r:?}");
             assert!((r.h - (start.h + want)).abs() < 1.0, "{r:?}");

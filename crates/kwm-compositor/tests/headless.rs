@@ -565,3 +565,42 @@ fn tiled_windows_swap_and_resize_with_the_mouse() {
     assert!((725..=731).contains(&wide.width), "{wide:?}");
     assert!(kwm.window("green").focused);
 }
+
+#[test]
+fn master_stack_heights_follow_the_mouse() {
+    const META: u32 = 125;
+    const BTN_RIGHT: u32 = 273;
+    let kwm = Kwm::start("master-mouse", "[layout]\ndefault = \"master\"\n");
+    for (id, color) in [("red", "ff0000"), ("green", "00ff00"), ("blue", "0000ff")] {
+        kwm.spawn_client(id, color);
+        kwm.wait_for_window(id);
+    }
+    kwm.expect_geometry("green", (708, 8, 564, 348));
+    kwm.expect_geometry("blue", (708, 364, 564, 348));
+
+    kwm.key(META, true);
+    for req in [
+        Request::PointerMotion {
+            x: 1100.0,
+            y: 300.0,
+        },
+        Request::PointerButton {
+            button: BTN_RIGHT,
+            pressed: true,
+        },
+        Request::PointerMotion {
+            x: 1100.0,
+            y: 400.0,
+        },
+        Request::PointerButton {
+            button: BTN_RIGHT,
+            pressed: false,
+        },
+    ] {
+        assert_eq!(kwm.send(req), Reply::Ok);
+    }
+    kwm.key(META, false);
+    kwm.expect_geometry("green", (708, 8, 564, 448));
+    kwm.expect_geometry("blue", (708, 464, 564, 248));
+    kwm.expect_geometry("red", (8, 8, 692, 704));
+}

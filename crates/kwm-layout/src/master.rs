@@ -1,10 +1,14 @@
 //! Master and stack: one or more main windows in a column on the left, the rest stacked on
 //! the right.
 
+use std::collections::HashMap;
+
 use crate::{Command, Direction, Layout, Placement, Rect, Settings, WindowId};
 
 const MIN_RATIO: f64 = 0.1;
 const MAX_RATIO: f64 = 0.9;
+/// Smallest height a window gets when its neighbour is made taller with the mouse.
+const MIN_HEIGHT: f64 = 50.0;
 
 #[derive(Debug, Clone)]
 pub struct Master {
@@ -15,6 +19,9 @@ pub struct Master {
     settings: Settings,
     /// Width the master ratio applies to, from the last arrange.
     last_width: f64,
+    last_height: f64,
+    /// Share of its column's height each window takes, relative to the others; 1 when absent.
+    weights: HashMap<WindowId, f64>,
 }
 
 impl Master {
@@ -26,6 +33,8 @@ impl Master {
             ratio: settings.master_ratio,
             settings,
             last_width: 0.0,
+            last_height: 0.0,
+            weights: HashMap::new(),
         }
     }
 
@@ -45,6 +54,48 @@ impl Master {
         i < self.masters()
     }
 
+    fn weight(&self, id: WindowId) -> f64 {
+        self.weights.get(&id).copied().unwrap_or(1.0)
+    }
+
+    /// Moves the edge between the focused window and its neighbour above (`from_top`) or
+    /// below by `dy` pixels, within the focused window's column.
+    fn resize_height(&mut self, dy: f64, from_top: bool) -> bool {
+        let (n, m, a) = (self.windows.len(), self.masters(), self.active);
+        if dy == 0.0 || a >= n || self.last_height <= 0.0 {
+            return false;
+        }
+        let group = if a < m { 0..m } else { m..n };
+        let b = if from_top {
+            a.checked_sub(1)
+        } else {
+            Some(a + 1)
+        };
+        let Some(b) = b.filter(|b| group.contains(b)) else {
+            return false;
+        };
+        let ids: Vec<WindowId> = self.windows[group].to_vec();
+        let total: f64 = ids.iter().map(|id| self.weight(*id)).sum();
+        let avail = self.last_height - (ids.len() as f64 - 1.0) * self.settings.gap;
+        if avail <= 2.0 * MIN_HEIGHT {
+            return false;
+        }
+        let px = |w: f64| w / total * avail;
+        let (wa, wb) = (self.weight(self.windows[a]), self.weight(self.windows[b]));
+        let pair = px(wa) + px(wb);
+        let ha = (px(wa) + dy).clamp(
+            MIN_HEIGHT.min(pair / 2.0),
+            (pair - MIN_HEIGHT).max(pair / 2.0),
+        );
+        if (ha - px(wa)).abs() < 1e-9 {
+            return false;
+        }
+        let to_weight = |h: f64| h / avail * total;
+        self.weights.insert(self.windows[a], to_weight(ha));
+        self.weights.insert(self.windows[b], to_weight(pair - ha));
+        true
+    }
+
     fn swap_to(&mut self, j: usize) -> bool {
         if j >= self.windows.len() || j == self.active {
             return false;
@@ -55,11 +106,19 @@ impl Master {
     }
 }
 
-fn split(x: f64, y: f64, w: f64, h: f64, n: usize, gap: f64) -> Vec<Rect> {
-    let nf = n as f64;
-    let each = ((h - (nf - 1.0) * gap) / nf).max(1.0);
-    (0..n)
-        .map(|k| Rect::new(x, y + k as f64 * (each + gap), w, each))
+/// Stacks windows in a column, each as tall as its share of the weights.
+fn split(x: f64, y: f64, w: f64, h: f64, weights: &[f64], gap: f64) -> Vec<Rect> {
+    let avail = (h - (weights.len() as f64 - 1.0) * gap).max(0.0);
+    let total: f64 = weights.iter().sum();
+    let mut top = y;
+    weights
+        .iter()
+        .map(|wt| {
+            let each = (avail * wt / total).max(1.0);
+            let r = Rect::new(x, top, w, each);
+            top += each + gap;
+            r
+        })
         .collect()
 }
 
@@ -79,6 +138,7 @@ impl Layout for Master {
             return false;
         };
         self.windows.remove(i);
+        self.weights.remove(&id);
         if i < self.active {
             self.active -= 1;
         }
@@ -115,13 +175,14 @@ impl Layout for Master {
                 self.count = next;
                 return true;
             }
-            Command::Resize { dx, .. } => {
+            Command::Resize { dx, dy, from_top } => {
                 let m = self.masters();
-                if dx == 0.0 || m == 0 || m >= n || self.last_width <= 0.0 {
-                    return false;
+                let mut changed = self.resize_height(dy, from_top);
+                if dx != 0.0 && m > 0 && m < n && self.last_width > 0.0 {
+                    let grow = if self.active < m { dx } else { -dx };
+                    changed |= self.apply(Command::AdjustWidth(grow / self.last_width));
                 }
-                let grow = if self.active < m { dx } else { -dx };
-                return self.apply(Command::AdjustWidth(grow / self.last_width));
+                return changed;
             }
             Command::AdjustWidth(delta) => {
                 let next = (self.ratio + delta).clamp(MIN_RATIO, MAX_RATIO);
@@ -169,13 +230,15 @@ impl Layout for Master {
         let n = self.windows.len();
         self.last_width = work.w + gap;
         let m = self.masters();
+        self.last_height = work.h;
+        let wts: Vec<f64> = self.windows.iter().map(|id| self.weight(*id)).collect();
         let rects = if m == 0 || m == n {
-            split(work.x, work.y, work.w, work.h, n, gap)
+            split(work.x, work.y, work.w, work.h, &wts, gap)
         } else {
             let mw = (self.ratio * (work.w + gap) - gap).max(1.0);
             let sw = (work.w - mw - gap).max(1.0);
-            let mut r = split(work.x, work.y, mw, work.h, m, gap);
-            r.extend(split(work.x + mw + gap, work.y, sw, work.h, n - m, gap));
+            let mut r = split(work.x, work.y, mw, work.h, &wts[..m], gap);
+            r.extend(split(work.x + mw + gap, work.y, sw, work.h, &wts[m..], gap));
             r
         };
         self.windows
@@ -194,8 +257,15 @@ impl Layout for Master {
     }
 
     fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
-        crate::swap_in(&mut self.windows, a, b) && self.focus_window(a)
+        if !crate::swap_in(&mut self.windows, a, b) {
+            return false;
+        }
+        let (wa, wb) = (self.weight(a), self.weight(b));
+        self.weights.insert(a, wb);
+        self.weights.insert(b, wa);
+        self.focus_window(a)
     }
+
     fn reorder(&mut self, order: &[WindowId]) {
         let focus = self.focused();
         self.windows.sort_by_key(crate::rank(order));
@@ -208,6 +278,47 @@ impl Layout for Master {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(p: &[Placement], id: u64) -> Rect {
+        p.iter().find(|p| p.id == WindowId(id)).unwrap().rect
+    }
+
+    #[test]
+    fn stack_heights_move_with_the_shared_edge() {
+        let area = Rect::new(0.0, 0.0, 1000.0, 816.0);
+        let resize = |dy: f64, from_top: bool| Command::Resize {
+            dx: 0.0,
+            dy,
+            from_top,
+        };
+        let mut l = layout(3);
+        let p = l.arrange(area);
+        let (s2, s3) = (at(&p, 2), at(&p, 3));
+        assert_eq!((s2.h, s3.h), (396.0, 396.0));
+
+        // Window 2 held by its bottom edge: the edge to window 3 moves, the outer edges stay.
+        l.focus_window(WindowId(2));
+        assert!(l.apply(resize(100.0, false)));
+        let p = l.arrange(area);
+        assert_eq!((at(&p, 2).y, at(&p, 2).h), (s2.y, 496.0));
+        assert_eq!((at(&p, 3).y, at(&p, 3).h), (s3.y + 100.0, 296.0));
+        assert_eq!(at(&p, 3).bottom(), s3.bottom());
+        assert_eq!(at(&p, 1).h, 800.0);
+
+        // Held by its top edge, the top window of the stack has nothing to push against.
+        assert!(!l.apply(resize(50.0, true)));
+        // The neighbour never shrinks below the minimum.
+        assert!(l.apply(resize(5000.0, false)));
+        assert_eq!(at(&l.arrange(area), 3).h, MIN_HEIGHT);
+
+        // Swapping keeps the geometry; closing a window gives its height back.
+        let before = l.arrange(area);
+        assert!(l.swap_windows(WindowId(3), WindowId(2)));
+        let after = l.arrange(area);
+        assert_eq!(at(&after, 3), at(&before, 2));
+        assert!(l.remove_window(WindowId(2)));
+        assert!((at(&l.arrange(area), 3).h - 800.0).abs() < 1e-6);
+    }
 
     fn layout(n: u64) -> Master {
         let mut l = Master::new(Settings {
