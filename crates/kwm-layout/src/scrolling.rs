@@ -213,6 +213,12 @@ impl Layout for Scrolling {
             return false;
         }
         let n = self.columns.len();
+        if let Command::Resize { dx, .. } = cmd {
+            if dx == 0.0 || self.last_usable_width <= 0.0 {
+                return false;
+            }
+            return self.apply(Command::AdjustWidth(dx / self.last_usable_width));
+        }
         match cmd {
             Command::Focus(Direction::Left) if self.active > 0 => self.active -= 1,
             Command::Focus(Direction::Right) if self.active + 1 < n => self.active += 1,
@@ -332,6 +338,23 @@ impl Layout for Scrolling {
         self.settings = settings;
     }
 
+    fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
+        let find = |id: WindowId| {
+            self.columns
+                .iter()
+                .enumerate()
+                .find_map(|(ci, c)| c.windows.iter().position(|w| *w == id).map(|wi| (ci, wi)))
+        };
+        let (Some((ca, wa)), Some((cb, wb))) = (find(a), find(b)) else {
+            return false;
+        };
+        if a == b {
+            return false;
+        }
+        self.columns[ca].windows[wa] = b;
+        self.columns[cb].windows[wb] = a;
+        self.focus_window(a)
+    }
     fn reorder(&mut self, order: &[WindowId]) {
         let focus = self.focused();
         let rank = crate::rank(order);

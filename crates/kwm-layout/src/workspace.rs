@@ -436,6 +436,17 @@ impl Layout for Workspace {
         self.active.reorder(&tiled);
     }
 
+    fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
+        if self.is_floating(a) || self.is_floating(b) {
+            return false;
+        }
+        let ok = self.active.swap_windows(a, b);
+        if ok {
+            self.floating_focus = false;
+        }
+        ok
+    }
+
     fn set_settings(&mut self, settings: Settings) {
         self.active.set_settings(settings.clone());
         for (_, l) in &mut self.saved {
@@ -550,6 +561,42 @@ mod tests {
     }
 
     #[test]
+    fn swapping_and_resizing_in_every_layout() {
+        let area = Rect::new(0.0, 0.0, 1200.0, 800.0);
+        for kind in LayoutKind::ALL {
+            let mut w = ws(3);
+            w.set_layout(kind);
+            let before = w.arrange(area);
+            let at =
+                |p: &[Placement], id: u64| p.iter().find(|p| p.id == WindowId(id)).unwrap().rect;
+            assert!(w.swap_windows(WindowId(1), WindowId(3)), "{kind}");
+            assert_eq!(w.focused(), Some(WindowId(1)), "{kind}");
+            let after = w.arrange(area);
+            if kind != LayoutKind::Monocle {
+                assert_eq!(at(&after, 1), at(&before, 3), "{kind}");
+                assert_eq!(at(&after, 3), at(&before, 1), "{kind}");
+            }
+            assert!(!w.swap_windows(WindowId(1), WindowId(9)), "{kind}");
+
+            w.focus_window(WindowId(2));
+            let r = at(&w.arrange(area), 2);
+            let grew = w.apply(Command::Resize {
+                dx: 100.0,
+                dy: 100.0,
+            });
+            let r2 = at(&w.arrange(area), 2);
+            match kind {
+                LayoutKind::Monocle => assert!(!grew),
+                LayoutKind::Strip => assert!(grew && r2.h > r.h, "{kind}: {r:?} -> {r2:?}"),
+                LayoutKind::Dwindle => {
+                    assert!(grew && r2.w > r.w && r2.h > r.h, "{kind}: {r:?} -> {r2:?}")
+                }
+                _ => assert!(grew && r2.w > r.w, "{kind}: {r:?} -> {r2:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn cycle_wraps_around() {
         let mut w = ws(1);
         assert!(w.apply(Command::CycleLayout(-1)));
@@ -568,6 +615,7 @@ mod tests {
         Add,
         Remove(usize),
         Focus(usize),
+        Swap(usize, usize),
         Cmd(Command),
     }
 
@@ -596,11 +644,13 @@ mod tests {
             (-2i32..3).prop_map(Command::AdjustMasterCount),
             kind.prop_map(Command::SetLayout),
             (-1isize..2).prop_map(Command::CycleLayout),
+            (-300.0f64..300.0, -300.0f64..300.0).prop_map(|(dx, dy)| Command::Resize { dx, dy }),
         ];
         prop_oneof![
             3 => Just(Op::Add),
             1 => any::<usize>().prop_map(Op::Remove),
             1 => any::<usize>().prop_map(Op::Focus),
+            1 => (any::<usize>(), any::<usize>()).prop_map(|(a, b)| Op::Swap(a, b)),
             6 => cmd.prop_map(Op::Cmd),
         ]
     }
@@ -626,6 +676,17 @@ mod tests {
                     }
                     Op::Focus(i) if !live.is_empty() => {
                         prop_assert!(ws.focus_window(live[i % live.len()]));
+                    }
+                    Op::Swap(i, j) if !live.is_empty() => {
+                        let (a, b) = (live[i % live.len()], live[j % live.len()]);
+                        let order = ws.windows();
+                        let swapped = ws.swap_windows(a, b);
+                        prop_assert_eq!(swapped, a != b);
+                        if swapped {
+                            prop_assert_eq!(ws.focused(), Some(a));
+                            let want: Vec<_> = order.iter().map(|w| if *w == a { b } else if *w == b { a } else { *w }).collect();
+                            prop_assert_eq!(ws.windows(), want);
+                        }
                     }
                     Op::Cmd(c) => {
                         ws.apply(c);

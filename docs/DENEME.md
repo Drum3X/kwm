@@ -236,6 +236,23 @@ Kontrol listesi:
 6. Ayar dosyasına bir kural yaz (örneğin Konsole'u `workspace = 2` ile), kwm'i yeniden başlat, Konsole aç; 2. çalışma alanında açılmalı.
 7. Kayan bir pencereyi Alt+Ctrl+2 ile başka çalışma alanına gönder; orada da kayan kalmalı.
 
+#### Döşenmiş pencereleri fareyle yönetme
+
+Alt'ı basılı tutarak fareyle döşenmiş pencereleri de yönetebilirsin:
+
+| Fare | Ne yapar |
+|---|---|
+| Alt + sol tıkla sürükle | Pencere fareyi takip eder; bıraktığın yerdeki pencereyle yer değiştirir. Boş yere bırakırsan yerine döner |
+| Alt + sağ tıkla sürükle | Pencereyi tuttuğun köşeye doğru büyütür ya da küçültür |
+
+Boyutlandırma her layout'ta farklı bir şeyi değiştirir: scrolling'de sütun genişliğini, strip'te satır yüksekliğini, master'da ana alanın genişliğini, dwindle'da pencerenin bulunduğu bölmeleri (köşeden tutunca iki yönde birden). monocle'da boyutlandırılacak bir şey yoktur.
+
+Kontrol listesi:
+
+1. Üç Konsole aç. Alt + sol tıkla birini sürükle; pencere fareyi takip etmeli. Başka bir pencerenin üstüne bırak; ikisi yer değiştirmeli.
+2. Alt + sağ tıkla bir pencereyi sağ kenarına yakın yerden tutup sağa sürükle; genişlemeli.
+3. Aynı şeyleri Alt+T (master), Alt+W (dwindle) ve Alt+V (strip) ile dene. dwindle'da bir köşeden tutup çapraz sürükleyince hem genişlik hem yükseklik değişmeli.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

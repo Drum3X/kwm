@@ -104,6 +104,9 @@ impl Layout for Monocle {
         self.settings = settings;
     }
 
+    fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
+        crate::swap_in(&mut self.windows, a, b) && self.focus_window(a)
+    }
     fn reorder(&mut self, order: &[WindowId]) {
         let focus = self.focused();
         self.windows.sort_by_key(crate::rank(order));

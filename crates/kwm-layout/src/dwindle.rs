@@ -94,6 +94,79 @@ impl Dwindle {
         }
     }
 
+    /// Grows the focused window: each direction moves the nearest split above it that runs
+    /// that way, by pixels turned into that split's ratio.
+    fn resize(&mut self, dx: f64, dy: f64) -> bool {
+        let (Some(id), Some(area)) = (self.focus, self.last_area) else {
+            return false;
+        };
+        let Some(path) = self.path_to(id) else {
+            return false;
+        };
+        let gap = self.settings.gap;
+        let mut lens = Vec::new();
+        let mut r = area.shrink(self.settings.outer_gap);
+        let mut node = self.root.as_ref();
+        for &side in &path {
+            let Some(Node::Split(s)) = node else { break };
+            let (len, child) = match s.last {
+                Axis::Horizontal => {
+                    let (aw, g, bw) = cut(r.w, s.ratio, gap);
+                    let child = if side {
+                        Rect::new(r.x + aw + g, r.y, bw, r.h)
+                    } else {
+                        Rect::new(r.x, r.y, aw, r.h)
+                    };
+                    (r.w, child)
+                }
+                Axis::Vertical => {
+                    let (ah, g, bh) = cut(r.h, s.ratio, gap);
+                    let child = if side {
+                        Rect::new(r.x, r.y + ah + g, r.w, bh)
+                    } else {
+                        Rect::new(r.x, r.y, r.w, ah)
+                    };
+                    (r.h, child)
+                }
+            };
+            lens.push((s.last, len));
+            r = child;
+            node = Some(if side { &s.b } else { &s.a });
+        }
+        let mut changed = false;
+        let (mut want_h, mut want_v) = (dx != 0.0, dy != 0.0);
+        for depth in (0..lens.len()).rev() {
+            let (axis, len) = lens[depth];
+            let grow = match axis {
+                Axis::Horizontal if want_h => {
+                    want_h = false;
+                    dx
+                }
+                Axis::Vertical if want_v => {
+                    want_v = false;
+                    dy
+                }
+                _ => continue,
+            };
+            let mut node = self.root.as_mut();
+            for &step in &path[..depth] {
+                let Some(Node::Split(s)) = node else { break };
+                node = Some(if step { &mut s.b } else { &mut s.a });
+            }
+            let Some(Node::Split(s)) = node else { continue };
+            if len <= 0.0 {
+                continue;
+            }
+            let d = grow / len;
+            let next = (s.ratio + if path[depth] { -d } else { d }).clamp(MIN_RATIO, MAX_RATIO);
+            if next != s.ratio {
+                s.ratio = next;
+                changed = true;
+            }
+        }
+        changed
+    }
+
     fn rects(&mut self, area: Rect) -> Vec<Placement> {
         fn place(node: &mut Node, r: Rect, gap: f64, out: &mut Vec<Placement>) {
             match node {
@@ -370,6 +443,7 @@ impl Layout for Dwindle {
                 }
                 split.ratio = next;
             }
+            Command::Resize { dx, dy } => return self.resize(dx, dy),
             Command::ToggleSplit => {
                 let Some((split, _)) = self.focused_parent() else {
                     return false;
@@ -390,6 +464,27 @@ impl Layout for Dwindle {
         self.settings = settings;
     }
 
+    fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
+        fn swap(node: &mut Node, a: WindowId, b: WindowId) {
+            match node {
+                Node::Leaf(w) if *w == a => *w = b,
+                Node::Leaf(w) if *w == b => *w = a,
+                Node::Leaf(_) => {}
+                Node::Split(s) => {
+                    swap(&mut s.a, a, b);
+                    swap(&mut s.b, a, b);
+                }
+            }
+        }
+        if a == b || self.path_to(a).is_none() || self.path_to(b).is_none() {
+            return false;
+        }
+        if let Some(root) = &mut self.root {
+            swap(root, a, b);
+        }
+        self.focus = Some(a);
+        true
+    }
     fn reorder(&mut self, order: &[WindowId]) {
         fn assign(node: &mut Node, ids: &mut std::vec::IntoIter<WindowId>) {
             match node {

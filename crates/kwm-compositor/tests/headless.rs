@@ -518,3 +518,50 @@ fn floating_windows_rules_and_mouse() {
     kwm.action("switch-focus-floating");
     assert!(kwm.window("fixed").focused);
 }
+
+#[test]
+fn tiled_windows_swap_and_resize_with_the_mouse() {
+    const META: u32 = 125;
+    const BTN_LEFT: u32 = 272;
+    const BTN_RIGHT: u32 = 273;
+    let kwm = Kwm::start("tiled-mouse", "");
+    let pointer = |x: f64, y: f64| {
+        assert_eq!(kwm.send(Request::PointerMotion { x, y }), Reply::Ok);
+    };
+    let button = |button: u32, pressed: bool| {
+        assert_eq!(
+            kwm.send(Request::PointerButton { button, pressed }),
+            Reply::Ok
+        );
+    };
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.spawn_client("green", "00ff00");
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+
+    // While dragged, the window follows the pointer above the others.
+    kwm.key(META, true);
+    pointer(320.0, 360.0);
+    button(BTN_LEFT, true);
+    pointer(960.0, 380.0);
+    kwm.expect_geometry("red", (648, 28, 628, 704));
+    kwm.wait_for_pixels(&[((700, 360), RED)]);
+    button(BTN_LEFT, false);
+    kwm.expect_geometry("red", (644, 8, 628, 704));
+    kwm.expect_geometry("green", (8, 8, 628, 704));
+    assert!(kwm.window("red").focused);
+
+    // Grabbed by its right half, green widens as the pointer moves right.
+    pointer(600.0, 360.0);
+    button(BTN_RIGHT, true);
+    pointer(700.0, 360.0);
+    button(BTN_RIGHT, false);
+    kwm.key(META, false);
+    let wide = wait_for(Duration::from_secs(10), || {
+        let g = kwm.window("green");
+        (g.width > 700).then_some(g)
+    })
+    .expect("green did not widen");
+    assert!((725..=731).contains(&wide.width), "{wide:?}");
+    assert!(kwm.window("green").focused);
+}

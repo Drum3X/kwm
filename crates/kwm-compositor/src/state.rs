@@ -440,6 +440,14 @@ impl State {
             }
         }
 
+        if let Some(drag) = self.drag
+            && let Some(loc) = drag.swap_location()
+            && let Some(window) = self.windows.get(&drag.id)
+            && self.placements.iter().any(|p| p.id == drag.id && p.visible)
+        {
+            self.space.map_element(window.clone(), loc, false);
+        }
+
         let shown: HashSet<WindowId> = self
             .placements
             .iter()

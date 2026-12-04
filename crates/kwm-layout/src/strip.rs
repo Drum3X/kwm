@@ -62,6 +62,7 @@ impl Layout for Strip {
             Command::ConsumeOrExpel(Direction::Right | Direction::Down) => {
                 Command::ConsumeOrExpel(Direction::Right)
             }
+            Command::Resize { dx, dy } => Command::Resize { dx: dy, dy: dx },
             other => other,
         };
         self.inner.apply(cmd)
@@ -82,6 +83,9 @@ impl Layout for Strip {
         self.inner.set_settings(settings);
     }
 
+    fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
+        self.inner.swap_windows(a, b)
+    }
     fn reorder(&mut self, order: &[WindowId]) {
         self.inner.reorder(order);
     }

@@ -116,7 +116,9 @@ layouts = []
 "Mod+Shift+Page_Down" = "move-to-workspace-next"
 "Mod+Shift+Page_Up" = "move-to-workspace-previous"
 
-# Floating windows. Dialogs and windows with a fixed size float on their own. Mod+drag with the
-# left button moves a floating window, with the right button resizes it.
+# Floating windows. Dialogs and windows with a fixed size float on their own.
+# Mouse: Mod + left drag moves a floating window, or swaps a tiled one with the window it is
+# dropped on; Mod + right drag resizes from the nearest corner (for tiled windows, the column,
+# row, master area or split they sit in).
 "Mod+G" = "toggle-floating"
 "Mod+B" = "switch-focus-floating"

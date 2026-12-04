@@ -95,6 +95,18 @@ impl FromStr for Action {
                     .map_err(|_| "master-count needs a whole number such as +1 or -1")?;
                 Ok(Action::Layout(Command::AdjustMasterCount(delta)))
             }
+            "resize" => {
+                let nums: Vec<f64> = arg
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .map(str::parse)
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| "resize needs two numbers of pixels such as 40 0")?;
+                let [dx, dy] = nums[..] else {
+                    return Err("resize needs two numbers of pixels such as 40 0".into());
+                };
+                Ok(Action::Layout(Command::Resize { dx, dy }))
+            }
             "adjust-width" => {
                 let delta: f64 = arg
                     .ok_or("adjust-width needs a value such as +0.1")?
@@ -146,6 +158,7 @@ impl fmt::Display for Action {
                 Command::CycleLayout(_) => f.write_str("next-layout"),
                 Command::SetLayout(k) => write!(f, "set-layout {k}"),
                 Command::AdjustMasterCount(d) => write!(f, "master-count {d:+}"),
+                Command::Resize { dx, dy } => write!(f, "resize {dx} {dy}"),
                 Command::ToggleFloating => f.write_str("toggle-floating"),
                 Command::SwitchFocusFloating => f.write_str("switch-focus-floating"),
                 Command::FocusWorkspace(t) => write!(f, "focus-workspace{}", target(t)),
@@ -185,6 +198,7 @@ mod tests {
             "master-count -1",
             "focus-workspace 3",
             "toggle-floating",
+            "resize 40 -12.5",
             "switch-focus-floating",
             "move-to-workspace 1",
             "focus-workspace-next",
@@ -205,6 +219,7 @@ mod tests {
         assert!("set-layout tabs".parse::<Action>().is_err());
         assert!("master-count 1.5".parse::<Action>().is_err());
         assert!("focus-workspace 0".parse::<Action>().is_err());
+        assert!("resize 40".parse::<Action>().is_err());
         assert!("move-to-workspace".parse::<Action>().is_err());
         assert!("focus-workspace-next 2".parse::<Action>().is_err());
     }

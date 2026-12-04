@@ -1,5 +1,5 @@
 use kwm_config::{Action, ModKey};
-use kwm_layout::{Layout, Rect, WindowId};
+use kwm_layout::{Command, Layout, Rect, WindowId};
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
@@ -170,15 +170,40 @@ fn held_mods(keymap: &xkb::Keymap, keys: impl IntoIterator<Item = xkb::Keycode>)
 pub const BTN_LEFT: u32 = 0x110;
 pub const BTN_RIGHT: u32 = 0x111;
 
-/// A floating window being moved or resized with Mod and a mouse button.
+/// A window being moved or resized with Mod and a mouse button.
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
-    id: WindowId,
+    pub id: WindowId,
     button: u32,
-    /// For a resize, which edges follow the pointer: -1 left/top, 1 right/bottom.
-    resize: Option<(i8, i8)>,
+    pub kind: DragKind,
     start: Point<f64, Logical>,
+    /// Pointer position at the previous motion.
+    last: Point<f64, Logical>,
     rect: Rect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragKind {
+    MoveFloating,
+    /// Which edges follow the pointer: -1 left/top, 1 right/bottom.
+    ResizeFloating(i8, i8),
+    /// A tiled window follows the pointer and swaps places with the window it is dropped on.
+    SwapTiled,
+    /// The layout grows the window towards the edges it was grabbed by.
+    ResizeTiled(i8, i8),
+}
+
+impl Drag {
+    /// Where a tiled window being swapped is drawn while it follows the pointer.
+    pub fn swap_location(&self) -> Option<Point<i32, Logical>> {
+        (self.kind == DragKind::SwapTiled).then(|| {
+            (
+                (self.rect.x + self.last.x - self.start.x).round() as i32,
+                (self.rect.y + self.last.y - self.start.y).round() as i32,
+            )
+                .into()
+        })
+    }
 }
 
 impl State {
@@ -209,6 +234,9 @@ impl State {
         if let Some(drag) = self.drag {
             if state == ButtonState::Released && button == drag.button {
                 self.drag = None;
+                if drag.kind == DragKind::SwapTiled {
+                    self.drop_swapped(drag.id, pointer.current_location());
+                }
             }
             return;
         }
@@ -241,47 +269,84 @@ impl State {
     }
 
     fn start_drag(&mut self, id: WindowId, button: u32, at: Point<f64, Logical>) -> bool {
-        if !self.workspaces.is_floating(id) {
-            return false;
-        }
         let Some(rect) = self.placements.iter().find(|p| p.id == id).map(|p| p.rect) else {
             return false;
         };
         let side = |p: f64, start: f64, len: f64| if p < start + len / 2.0 { -1 } else { 1 };
-        let resize = match button {
-            BTN_LEFT => None,
-            BTN_RIGHT => Some((side(at.x, rect.x, rect.w), side(at.y, rect.y, rect.h))),
+        let edges = (side(at.x, rect.x, rect.w), side(at.y, rect.y, rect.h));
+        let floating = self.workspaces.is_floating(id);
+        let kind = match (button, floating) {
+            (BTN_LEFT, true) => DragKind::MoveFloating,
+            (BTN_RIGHT, true) => DragKind::ResizeFloating(edges.0, edges.1),
+            (BTN_LEFT, false) => DragKind::SwapTiled,
+            (BTN_RIGHT, false) => DragKind::ResizeTiled(edges.0, edges.1),
             _ => return false,
         };
         self.drag = Some(Drag {
             id,
             button,
-            resize,
+            kind,
             start: at,
+            last: at,
             rect,
         });
         true
     }
 
-    fn drag_to(&mut self, drag: Drag, pos: Point<f64, Logical>) {
+    fn drag_to(&mut self, mut drag: Drag, pos: Point<f64, Logical>) {
         let (dx, dy) = (pos.x - drag.start.x, pos.y - drag.start.y);
         let r = drag.rect;
-        let new = match drag.resize {
-            None => Rect::new(r.x + dx, r.y + dy, r.w, r.h),
-            Some((ex, ey)) => {
-                let edge = |start: f64, len: f64, d: f64, e: i8| {
-                    let len2 = (len + d * e as f64).max(FLOAT_MIN);
-                    let start2 = if e < 0 { start + len - len2 } else { start };
-                    (start2, len2)
+        match drag.kind {
+            DragKind::MoveFloating | DragKind::ResizeFloating(..) => {
+                let new = match drag.kind {
+                    DragKind::ResizeFloating(ex, ey) => {
+                        let edge = |start: f64, len: f64, d: f64, e: i8| {
+                            let len2 = (len + d * e as f64).max(FLOAT_MIN);
+                            let start2 = if e < 0 { start + len - len2 } else { start };
+                            (start2, len2)
+                        };
+                        let (x, w) = edge(r.x, r.w, dx, ex);
+                        let (y, h) = edge(r.y, r.h, dy, ey);
+                        Rect::new(x, y, w, h)
+                    }
+                    _ => Rect::new(r.x + dx, r.y + dy, r.w, r.h),
                 };
-                let (x, w) = edge(r.x, r.w, dx, ex);
-                let (y, h) = edge(r.y, r.h, dy, ey);
-                Rect::new(x, y, w, h)
+                if self.workspaces.set_floating_rect(drag.id, new) {
+                    self.needs_relayout = true;
+                }
             }
-        };
-        if self.workspaces.set_floating_rect(drag.id, new) {
-            self.needs_relayout = true;
+            DragKind::ResizeTiled(ex, ey) => {
+                let grow = Command::Resize {
+                    dx: (pos.x - drag.last.x) * ex as f64,
+                    dy: (pos.y - drag.last.y) * ey as f64,
+                };
+                if self.workspaces.focused() == Some(drag.id) && self.workspaces.apply(grow) {
+                    self.needs_relayout = true;
+                }
+            }
+            DragKind::SwapTiled => {}
         }
+        drag.last = pos;
+        self.drag = Some(drag);
+        if let (Some(loc), Some(window)) = (drag.swap_location(), self.windows.get(&drag.id)) {
+            self.space.map_element(window.clone(), loc, false);
+        }
+    }
+
+    fn drop_swapped(&mut self, id: WindowId, at: Point<f64, Logical>) {
+        let target = self.placements.iter().find(|p| {
+            p.visible
+                && p.id != id
+                && !self.workspaces.is_floating(p.id)
+                && at.x >= p.rect.x
+                && at.x < p.rect.right()
+                && at.y >= p.rect.y
+                && at.y < p.rect.bottom()
+        });
+        if let Some(target) = target.map(|p| p.id) {
+            self.workspaces.swap_windows(id, target);
+        }
+        self.needs_relayout = true;
     }
 
     fn mod_held(&self) -> bool {

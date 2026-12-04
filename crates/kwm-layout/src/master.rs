@@ -13,6 +13,8 @@ pub struct Master {
     count: usize,
     ratio: f64,
     settings: Settings,
+    /// Width the master ratio applies to, from the last arrange.
+    last_width: f64,
 }
 
 impl Master {
@@ -23,6 +25,7 @@ impl Master {
             count: settings.master_count,
             ratio: settings.master_ratio,
             settings,
+            last_width: 0.0,
         }
     }
 
@@ -112,6 +115,14 @@ impl Layout for Master {
                 self.count = next;
                 return true;
             }
+            Command::Resize { dx, .. } => {
+                let m = self.masters();
+                if dx == 0.0 || m == 0 || m >= n || self.last_width <= 0.0 {
+                    return false;
+                }
+                let grow = if self.active < m { dx } else { -dx };
+                return self.apply(Command::AdjustWidth(grow / self.last_width));
+            }
             Command::AdjustWidth(delta) => {
                 let next = (self.ratio + delta).clamp(MIN_RATIO, MAX_RATIO);
                 if next == self.ratio {
@@ -156,6 +167,7 @@ impl Layout for Master {
         let gap = self.settings.gap;
         let work = area.shrink(self.settings.outer_gap);
         let n = self.windows.len();
+        self.last_width = work.w + gap;
         let m = self.masters();
         let rects = if m == 0 || m == n {
             split(work.x, work.y, work.w, work.h, n, gap)
@@ -181,6 +193,9 @@ impl Layout for Master {
         self.settings = settings;
     }
 
+    fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
+        crate::swap_in(&mut self.windows, a, b) && self.focus_window(a)
+    }
     fn reorder(&mut self, order: &[WindowId]) {
         let focus = self.focused();
         self.windows.sort_by_key(crate::rank(order));

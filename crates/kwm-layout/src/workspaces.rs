@@ -221,6 +221,10 @@ impl Layout for Workspaces {
     fn reorder(&mut self, order: &[WindowId]) {
         self.list[self.active].reorder(order);
     }
+
+    fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool {
+        self.list[self.active].swap_windows(a, b)
+    }
 }
 
 #[cfg(test)]

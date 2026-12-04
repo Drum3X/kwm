@@ -64,6 +64,12 @@ pub enum Command {
     ToggleFloating,
     /// Moves focus between the floating layer and the tiled layout.
     SwitchFocusFloating,
+    /// Grows the focused window by this many logical pixels in each direction (negative
+    /// shrinks), as far as the layout lets it. Mouse resizing sends this.
+    Resize {
+        dx: f64,
+        dy: f64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -122,4 +128,20 @@ pub trait Layout {
     /// Puts the windows in the order of `order` (which holds the same windows) while keeping
     /// focus and any grouping the layout has, such as columns.
     fn reorder(&mut self, order: &[WindowId]);
+    /// Swaps the places of two windows and focuses `a`. Returns false when either is missing.
+    fn swap_windows(&mut self, a: WindowId, b: WindowId) -> bool;
+}
+
+/// Swaps two windows in a list; false when either is missing or they are the same.
+pub(crate) fn swap_in(list: &mut [WindowId], a: WindowId, b: WindowId) -> bool {
+    match (
+        list.iter().position(|w| *w == a),
+        list.iter().position(|w| *w == b),
+    ) {
+        (Some(i), Some(j)) if i != j => {
+            list.swap(i, j);
+            true
+        }
+        _ => false,
+    }
 }
