@@ -294,34 +294,27 @@ fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> anyhow::Resul
     Ok(())
 }
 
-/// The pointer drawn at `pos` (physical, relative to the output): the client's cursor surface,
-/// or `named` from the cursor theme.
+/// The pointer at `pos` (logical, relative to the screen's top-left corner), as niri draws
+/// it: a client's cursor surface, or a named cursor whose image was picked for the screen's
+/// integer scale and is drawn at its buffer scale, so it has the theme size at any scale.
 pub fn cursor_elements<R>(
     renderer: &mut R,
-    status: &smithay::input::pointer::CursorImageStatus,
-    named: impl FnOnce() -> crate::cursor::CursorFrame,
-    pos: Point<f64, smithay::utils::Physical>,
+    cursor: crate::cursor::RenderCursor,
+    pos: Point<f64, Logical>,
     scale: Scale<f64>,
 ) -> Vec<OutputElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Texture + Send + 'static,
 {
-    use smithay::input::pointer::{CursorImageAttributes, CursorImageStatus};
-    match status {
-        CursorImageStatus::Hidden => Vec::new(),
-        CursorImageStatus::Surface(surface) => {
-            let hotspot = smithay::wayland::compositor::with_states(surface, |states| {
-                states
-                    .data_map
-                    .get::<std::sync::Mutex<CursorImageAttributes>>()
-                    .map(|a| a.lock().unwrap().hotspot)
-                    .unwrap_or_default()
-            });
-            let at = (pos - hotspot.to_f64().to_physical(scale)).to_i32_round();
+    use crate::cursor::RenderCursor;
+    match cursor {
+        RenderCursor::Hidden => Vec::new(),
+        RenderCursor::Surface { hotspot, surface } => {
+            let at = (pos - hotspot.to_f64()).to_physical_precise_round(scale);
             render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
                 renderer,
-                surface,
+                &surface,
                 at,
                 scale,
                 1.0,
@@ -331,16 +324,21 @@ where
             .map(OutputElement::Surface)
             .collect()
         }
-        CursorImageStatus::Named(_) => {
-            let frame = named();
-            let at = pos - Point::from(frame.hotspot);
+        RenderCursor::Named {
+            scale: image_scale,
+            buffer,
+            hotspot,
+        } => {
+            let hotspot = hotspot.to_logical(image_scale);
+            let at: Point<f64, smithay::utils::Physical> =
+                (pos - hotspot.to_f64()).to_physical_precise_round(scale);
             match MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
                 at,
-                &frame.buffer,
+                &buffer,
                 None,
                 None,
-                Some(frame.size.into()),
+                None,
                 Kind::Cursor,
             ) {
                 Ok(e) => vec![OutputElement::Notice(e)],

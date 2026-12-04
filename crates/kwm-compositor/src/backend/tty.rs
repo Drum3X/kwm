@@ -759,17 +759,15 @@ impl State {
         let scale = output.current_scale().fractional_scale();
         let mut elements = Vec::new();
         if geometry.to_f64().contains(pointer_pos) {
-            let pos = (pointer_pos - geometry.loc.to_f64()).to_physical(scale);
-            let cursors = &mut tty.cursors;
-            let name = match &cursor_status {
-                smithay::input::pointer::CursorImageStatus::Named(icon) => icon.name(),
-                _ => "default",
-            };
+            let cursor = tty.cursors.render_cursor(
+                &cursor_status,
+                output.current_scale().integer_scale(),
+                time.as_millis() as u32,
+            );
             elements.extend(crate::render::cursor_elements(
                 &mut renderer,
-                &cursor_status,
-                || cursors.frame(name, scale, time),
-                pos,
+                cursor,
+                pointer_pos - geometry.loc.to_f64(),
                 Scale::from(scale),
             ));
         }

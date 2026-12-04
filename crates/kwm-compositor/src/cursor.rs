@@ -1,156 +1,227 @@
 //! The pointer image when kwm draws the screen itself: the client's own cursor surface, or a
-//! named cursor from the XCursor theme ($XCURSOR_THEME, $XCURSOR_SIZE).
+//! named cursor (from the client through cursor-shape, or kwm's default) from the XCursor
+//! theme in $XCURSOR_THEME and $XCURSOR_SIZE.
+//!
+//! Adapted from niri's src/cursor.rs (https://github.com/YaLTeR/niri, commit 531038d,
+//! GPL-3.0-or-later), as is resources/cursor.rgba.
 
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, rc::Rc};
 
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::Transform,
+    input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{IsAlive, Logical, Physical, Point, Transform},
+    wayland::compositor::with_states,
 };
-use xcursor::{CursorTheme, parser::Image};
+use xcursor::{
+    CursorTheme,
+    parser::{Image, parse_xcursor},
+};
+
+/// A plain `left_ptr` for systems without any cursor theme.
+static FALLBACK_CURSOR_DATA: &[u8] = include_bytes!("../resources/cursor.rgba");
 
 pub struct Cursors {
     theme: CursorTheme,
-    size: u32,
-    /// Frames of each named cursor, loaded on first use; empty when the theme lacks it.
-    loaded: HashMap<String, Vec<Image>>,
-    buffers: HashMap<(String, u32, usize), MemoryRenderBuffer>,
+    size: i32,
+    named: HashMap<(CursorIcon, i32), Option<Rc<XCursor>>>,
+    textures: HashMap<(CursorIcon, i32), Vec<MemoryRenderBuffer>>,
 }
 
-/// A cursor frame ready to draw: its hotspot in physical pixels and the logical size to draw
-/// it at, so it has the theme's size at any scale, fractional ones too.
-pub struct CursorFrame {
-    pub buffer: MemoryRenderBuffer,
-    pub hotspot: (f64, f64),
-    pub size: (i32, i32),
+/// The cursor to draw now.
+pub enum RenderCursor {
+    Hidden,
+    Surface {
+        hotspot: Point<i32, Logical>,
+        surface: WlSurface,
+    },
+    Named {
+        /// Integer scale the image was picked for; it is drawn with this buffer scale.
+        scale: i32,
+        buffer: MemoryRenderBuffer,
+        /// In the image's own pixels.
+        hotspot: Point<i32, Physical>,
+    },
 }
 
 impl Default for Cursors {
     fn default() -> Self {
-        let name = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "default".into());
+        let theme = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "default".into());
         let size = std::env::var("XCURSOR_SIZE")
             .ok()
             .and_then(|s| s.parse().ok())
+            .filter(|s| *s > 0)
             .unwrap_or(24);
+        // Clients started by kwm then pick the same theme and size for their own cursors.
+        // SAFETY: set while kwm starts, before any other thread runs.
+        unsafe {
+            std::env::set_var("XCURSOR_THEME", &theme);
+            std::env::set_var("XCURSOR_SIZE", size.to_string());
+        }
         Self {
-            theme: CursorTheme::load(&name),
+            theme: CursorTheme::load(&theme),
             size,
-            loaded: HashMap::new(),
-            buffers: HashMap::new(),
+            named: HashMap::new(),
+            textures: HashMap::new(),
         }
     }
 }
 
 impl Cursors {
-    pub fn frame(&mut self, name: &str, scale: f64, time: Duration) -> CursorFrame {
-        self.load(name);
-        self.load("default");
-        let images = match self.loaded[name].is_empty() {
-            true => &self.loaded["default"],
-            false => &self.loaded[name],
-        };
-        if images.is_empty() {
-            return fallback();
-        }
-        let target = self.size as f64 * scale;
-        let nearest = images
-            .iter()
-            .min_by(|a, b| {
-                (a.size as f64 - target)
-                    .abs()
-                    .total_cmp(&(b.size as f64 - target).abs())
-            })
-            .map(|i| i.size.max(1))
-            .unwrap_or(1);
-        let frames: Vec<(usize, &Image)> = images
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| i.size == nearest)
-            .collect();
-        let total: u32 = frames.iter().map(|(_, i)| i.delay).sum();
-        let mut t = if total > 0 {
-            time.as_millis() as u32 % total
-        } else {
-            0
-        };
-        let (index, image) = frames
-            .iter()
-            .find(|(_, i)| {
-                let hit = t < i.delay;
-                t = t.saturating_sub(i.delay);
-                hit
-            })
-            .copied()
-            .unwrap_or(frames[0]);
-        // Physical pixels per pixel of the image, and logical size per pixel of it.
-        let k = target / nearest as f64;
-        let logical = self.size as f64 / nearest as f64;
-        let hotspot = (image.xhot as f64 * k, image.yhot as f64 * k);
-        let size = (
-            (image.width as f64 * logical).round() as i32,
-            (image.height as f64 * logical).round() as i32,
-        );
-        let key = (name.to_string(), nearest, index);
-        let buffer = match self.buffers.get(&key) {
-            Some(b) => b.clone(),
-            None => {
-                let buffer = MemoryRenderBuffer::from_slice(
-                    &image.pixels_rgba,
-                    Fourcc::Abgr8888,
-                    (image.width as i32, image.height as i32),
-                    1,
-                    Transform::Normal,
-                    None,
-                );
-                self.buffers.insert(key, buffer.clone());
-                buffer
+    /// What to draw for `status` on a screen whose integer scale is `scale` (the fractional
+    /// scale rounded up), at `millis` into animated cursors.
+    pub fn render_cursor(
+        &mut self,
+        status: &CursorImageStatus,
+        scale: i32,
+        millis: u32,
+    ) -> RenderCursor {
+        let icon = match status {
+            CursorImageStatus::Hidden => return RenderCursor::Hidden,
+            CursorImageStatus::Surface(surface) if surface.alive() => {
+                let hotspot = with_states(surface, |states| {
+                    states
+                        .data_map
+                        .get::<CursorImageSurfaceData>()
+                        .map(|d| d.lock().unwrap().hotspot)
+                        .unwrap_or_default()
+                });
+                return RenderCursor::Surface {
+                    hotspot,
+                    surface: surface.clone(),
+                };
             }
+            CursorImageStatus::Surface(_) => CursorIcon::Default,
+            CursorImageStatus::Named(icon) => *icon,
         };
-        CursorFrame {
+        let (icon, cursor) = match self.named(icon, scale) {
+            Some(c) => (icon, c),
+            None => (CursorIcon::Default, self.default_cursor(scale)),
+        };
+        let (idx, frame) = cursor.frame(millis);
+        let hotspot = XCursor::hotspot(frame);
+        let buffer = self.textures.entry((icon, scale)).or_insert_with(|| {
+            cursor
+                .frames()
+                .iter()
+                .map(|frame| {
+                    MemoryRenderBuffer::from_slice(
+                        &frame.pixels_rgba,
+                        Fourcc::Argb8888,
+                        (frame.width as i32, frame.height as i32),
+                        scale,
+                        Transform::Normal,
+                        None,
+                    )
+                })
+                .collect()
+        })[idx]
+            .clone();
+        RenderCursor::Named {
+            scale,
             buffer,
             hotspot,
-            size,
         }
     }
 
-    fn load(&mut self, name: &str) {
-        if !self.loaded.contains_key(name) {
-            let images = self
-                .theme
-                .load_icon(name)
-                .and_then(|path| std::fs::read(path).ok())
-                .and_then(|data| xcursor::parser::parse_xcursor(&data))
-                .unwrap_or_default();
-            if images.is_empty() {
-                tracing::debug!(name, "cursor not in the theme");
-            }
-            self.loaded.insert(name.to_string(), images);
-        }
+    fn default_cursor(&mut self, scale: i32) -> Rc<XCursor> {
+        self.named(CursorIcon::Default, scale)
+            .expect("the default cursor always has a fallback")
+    }
+
+    /// The named cursor for `icon` at `scale`, loaded on first use.
+    fn named(&mut self, icon: CursorIcon, scale: i32) -> Option<Rc<XCursor>> {
+        let (theme, size) = (&self.theme, self.size);
+        self.named
+            .entry((icon, scale))
+            .or_insert_with(|| {
+                let size = size * scale;
+                let mut cursor = load_xcursor(theme, icon.name(), size);
+                // Some themes only have the older names.
+                if cursor.is_none() {
+                    cursor = icon
+                        .alt_names()
+                        .iter()
+                        .find_map(|name| load_xcursor(theme, name, size));
+                }
+                if cursor.is_none() {
+                    tracing::debug!(name = icon.name(), size, "cursor not in the theme");
+                }
+                if icon == CursorIcon::Default && cursor.is_none() {
+                    cursor = Some(fallback_cursor());
+                }
+                cursor.map(Rc::new)
+            })
+            .clone()
     }
 }
 
-/// A plain arrow for systems without any cursor theme.
-fn fallback() -> CursorFrame {
-    const N: usize = 16;
-    let mut px = vec![0u8; N * N * 4];
-    for y in 0..N {
-        for x in 0..=y.min(N - 1) {
-            let edge = x == 0 || x == y || y == N - 1;
-            let c = if edge { 0 } else { 255 };
-            px[(y * N + x) * 4..][..4].copy_from_slice(&[c, c, c, 255]);
-        }
+/// Loads the cursor `name` from the theme, keeping only the images of the size closest to
+/// `size`.
+fn load_xcursor(theme: &CursorTheme, name: &str, size: i32) -> Option<XCursor> {
+    let path = theme.load_icon(name)?;
+    let data = std::fs::read(path).ok()?;
+    let mut images = parse_xcursor(&data)?;
+    let (width, height) = images
+        .iter()
+        .min_by_key(|image| (size - image.size as i32).abs())
+        .map(|image| (image.width, image.height))?;
+    images.retain(|image| image.width == width && image.height == height);
+    let animation_duration = images.iter().map(|image| image.delay).sum();
+    Some(XCursor {
+        images,
+        animation_duration,
+    })
+}
+
+fn fallback_cursor() -> XCursor {
+    XCursor {
+        images: vec![Image {
+            size: 32,
+            width: 64,
+            height: 64,
+            xhot: 1,
+            yhot: 1,
+            delay: 0,
+            pixels_rgba: Vec::from(FALLBACK_CURSOR_DATA),
+            pixels_argb: Vec::new(),
+        }],
+        animation_duration: 0,
     }
-    CursorFrame {
-        buffer: MemoryRenderBuffer::from_slice(
-            &px,
-            Fourcc::Abgr8888,
-            (N as i32, N as i32),
-            1,
-            Transform::Normal,
-            None,
-        ),
-        hotspot: (0.0, 0.0),
-        size: (N as i32, N as i32),
+}
+
+/// The frames of a named cursor at one size.
+pub struct XCursor {
+    images: Vec<Image>,
+    /// Total length of the animation in milliseconds.
+    animation_duration: u32,
+}
+
+impl XCursor {
+    /// The frame to show `millis` into the animation, which repeats.
+    pub fn frame(&self, mut millis: u32) -> (usize, &Image) {
+        if self.animation_duration == 0 {
+            return (0, &self.images[0]);
+        }
+        millis %= self.animation_duration;
+        let mut res = 0;
+        for (i, img) in self.images.iter().enumerate() {
+            if millis < img.delay {
+                res = i;
+                break;
+            }
+            millis -= img.delay;
+        }
+        (res, &self.images[res])
+    }
+
+    pub fn frames(&self) -> &[Image] {
+        &self.images
+    }
+
+    pub fn hotspot(image: &Image) -> Point<i32, Physical> {
+        (image.xhot as i32, image.yhot as i32).into()
     }
 }
 
@@ -158,34 +229,34 @@ fn fallback() -> CursorFrame {
 mod tests {
     use super::*;
 
-    fn image(size: u32, hot: u32) -> Image {
+    fn image(size: u32, hot: u32, delay: u32) -> Image {
         Image {
             size,
             width: size,
             height: size,
             xhot: hot,
             yhot: hot,
-            delay: 0,
+            delay,
             pixels_rgba: vec![0; (size * size * 4) as usize],
             pixels_argb: Vec::new(),
         }
     }
 
     #[test]
-    fn cursors_keep_their_size_at_any_scale() {
-        let mut c = Cursors {
-            size: 24,
-            ..Default::default()
+    fn animated_cursors_loop() {
+        let c = XCursor {
+            images: vec![image(24, 1, 10), image(24, 2, 30)],
+            animation_duration: 40,
         };
-        c.loaded
-            .insert("default".into(), vec![image(24, 4), image(48, 8)]);
-        let f = c.frame("default", 1.25, Duration::ZERO);
-        assert_eq!(f.size, (24, 24));
-        assert_eq!(f.hotspot, (5.0, 5.0));
-        let f = c.frame("default", 2.0, Duration::ZERO);
-        assert_eq!(f.size, (24, 24));
-        assert_eq!(f.hotspot, (8.0, 8.0));
-        let f = c.frame("kwm-test-no-such-cursor", 1.0, Duration::ZERO);
-        assert_eq!((f.size, f.hotspot), ((24, 24), (4.0, 4.0)));
+        assert_eq!(c.frame(5).0, 0);
+        assert_eq!(c.frame(15).0, 1);
+        assert_eq!(c.frame(45).0, 0);
+    }
+
+    #[test]
+    fn the_fallback_cursor_is_complete() {
+        let f = fallback_cursor();
+        let i = &f.images[0];
+        assert_eq!(i.pixels_rgba.len(), (i.width * i.height * 4) as usize);
     }
 }

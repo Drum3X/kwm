@@ -75,6 +75,7 @@ pub struct State {
     pub _output_manager_state: OutputManagerState,
     pub _fractional_scale_state: smithay::wayland::fractional_scale::FractionalScaleManagerState,
     pub _viewporter_state: smithay::wayland::viewporter::ViewporterState,
+    pub _cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
     pub seat_state: SeatState<State>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
@@ -157,6 +158,8 @@ impl State {
         let _fractional_scale_state =
             smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         let _viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
+        let _cursor_shape_state =
+            smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
 
         let mut seat_state = SeatState::new();
@@ -218,6 +221,7 @@ impl State {
             _output_manager_state: output_manager_state,
             _fractional_scale_state,
             _viewporter_state,
+            _cursor_shape_state,
             seat_state,
             data_device_state,
             primary_selection_state,

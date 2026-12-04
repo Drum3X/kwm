@@ -351,3 +351,15 @@ impl smithay::wayland::fractional_scale::FractionalScaleHandler for State {
         self.needs_relayout = true;
     }
 }
+
+impl smithay::input::tablet::TabletSeatHandler for State {
+    type ToolFocus = WlSurface;
+
+    fn tablet_tool_image(
+        &mut self,
+        _tool: &smithay::backend::input::TabletToolDescriptor,
+        image: CursorImageStatus,
+    ) {
+        self.cursor_status = image;
+    }
+}
