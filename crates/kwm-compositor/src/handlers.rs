@@ -45,7 +45,12 @@ use smithay::{
     },
 };
 
-use crate::state::{ClientState, State};
+use smithay::backend::renderer::ImportDma;
+
+use crate::{
+    backend::Backend,
+    state::{ClientState, State},
+};
 
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -61,6 +66,9 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        if matches!(self.backend, Backend::Tty(_)) {
+            self.tty_early_import(surface);
+        }
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
@@ -122,7 +130,12 @@ impl DmabufHandler for State {
         dmabuf: Dmabuf,
         notifier: ImportNotifier,
     ) {
-        if self.backend.import_dmabuf(&dmabuf) {
+        let imported = match &mut self.backend {
+            Backend::Winit(data) => data.backend.renderer().import_dmabuf(&dmabuf, None).is_ok(),
+            Backend::Tty(_) => self.tty_import_dmabuf(&dmabuf),
+            _ => false,
+        };
+        if imported {
             let _ = notifier.successful::<State>();
         } else {
             notifier.failed();
@@ -272,7 +285,9 @@ impl SeatHandler for State {
         &mut self.seat_state
     }
 
-    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor_status = image;
+    }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;

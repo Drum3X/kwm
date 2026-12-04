@@ -36,6 +36,7 @@ render_elements! {
     Notice=MemoryRenderBufferRenderElement<R>,
     Window=RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
     Snapshot=RescaleRenderElement<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
+    Surface=WaylandSurfaceRenderElement<R>,
 }
 
 /// Draws `items` (bottom to top) on an output whose top-left corner is `output_loc`, returning
@@ -180,6 +181,26 @@ impl State {
                     banner.as_ref(),
                 )?
             }
+            Backend::Tty(tty) => {
+                let output = self
+                    .space
+                    .outputs()
+                    .next()
+                    .cloned()
+                    .ok_or_else(|| anyhow!("no screen"))?;
+                let primary = tty.primary;
+                let mut renderer = tty
+                    .gpus
+                    .single_renderer(&primary)
+                    .map_err(|e| anyhow!("renderer: {e}"))?;
+                capture::<_, smithay::backend::renderer::gles::GlesRenderbuffer>(
+                    &mut renderer,
+                    &output,
+                    &self.space,
+                    &items,
+                    banner.as_ref(),
+                )?
+            }
             Backend::None => bail!("no output yet"),
         };
         self.refresh_snapshots();
@@ -252,4 +273,63 @@ fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> anyhow::Resul
     let mut writer = encoder.write_header()?;
     writer.write_image_data(rgba)?;
     Ok(())
+}
+
+/// The pointer drawn at `pos` (physical, relative to the output): the client's cursor surface,
+/// or `named` from the cursor theme.
+pub fn cursor_elements<R>(
+    renderer: &mut R,
+    status: &smithay::input::pointer::CursorImageStatus,
+    named: impl FnOnce() -> crate::cursor::CursorFrame,
+    pos: Point<f64, smithay::utils::Physical>,
+    scale: Scale<f64>,
+) -> Vec<OutputElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Texture + Send + 'static,
+{
+    use smithay::input::pointer::{CursorImageAttributes, CursorImageStatus};
+    match status {
+        CursorImageStatus::Hidden => Vec::new(),
+        CursorImageStatus::Surface(surface) => {
+            let hotspot = smithay::wayland::compositor::with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<std::sync::Mutex<CursorImageAttributes>>()
+                    .map(|a| a.lock().unwrap().hotspot)
+                    .unwrap_or_default()
+            });
+            let at = (pos - hotspot.to_f64().to_physical(scale)).to_i32_round();
+            render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+                renderer,
+                surface,
+                at,
+                scale,
+                1.0,
+                Kind::Cursor,
+            )
+            .into_iter()
+            .map(OutputElement::Surface)
+            .collect()
+        }
+        CursorImageStatus::Named(_) => {
+            let frame = named();
+            let at = pos - Point::from((frame.hotspot.0 as f64, frame.hotspot.1 as f64));
+            match MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                at,
+                &frame.buffer,
+                None,
+                None,
+                None,
+                Kind::Cursor,
+            ) {
+                Ok(e) => vec![OutputElement::Notice(e)],
+                Err(e) => {
+                    tracing::warn!("cannot draw the cursor: {e:?}");
+                    Vec::new()
+                }
+            }
+        }
+    }
 }

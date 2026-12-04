@@ -26,6 +26,12 @@ shlex = "1"
 smithay-client-toolkit = { version = "0.21", default-features = false }
 fontdb = "0.24.0"
 ab_glyph = "0.2.32"
+xcursor = "0.3"
+
+[dependencies.smithay-drm-extras]
+git = "https://github.com/Smithay/smithay.git"
+rev = "57e6972"
+default-features = false
 
 [dependencies.smithay]
 git = "https://github.com/Smithay/smithay.git"
@@ -36,6 +42,12 @@ features = [
     "renderer_gl",
     "renderer_pixman",
     "backend_drm",
+    "backend_gbm",
+    "backend_egl",
+    "backend_udev",
+    "backend_libinput",
+    "backend_session_libseat",
+    "renderer_multi",
     "wayland_frontend",
     "desktop",
 ]

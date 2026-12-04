@@ -18,6 +18,8 @@ pub struct Config {
     pub startup: Vec<Vec<String>>,
     pub mod_key: ModKey,
     pub keyboard: Keyboard,
+    pub touchpad: Pointer,
+    pub mouse: Pointer,
     pub layout: kwm_layout::Settings,
     /// Layout a new workspace starts with.
     pub default_layout: kwm_layout::LayoutKind,
@@ -49,6 +51,16 @@ pub struct Keyboard {
     pub options: String,
     pub repeat_delay: i32,
     pub repeat_rate: i32,
+}
+
+/// Settings for a touchpad or a mouse; tap and disable_while_typing only apply to touchpads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pointer {
+    pub tap: bool,
+    pub natural_scroll: bool,
+    pub disable_while_typing: bool,
+    /// From -1 (slowest) to 1 (fastest).
+    pub accel_speed: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -97,6 +109,8 @@ struct RawConfig {
 #[serde(deny_unknown_fields)]
 struct RawInput {
     keyboard: Option<RawKeyboard>,
+    touchpad: Option<RawPointer>,
+    mouse: Option<RawPointer>,
 }
 
 #[derive(Deserialize, Default)]
@@ -107,6 +121,38 @@ struct RawKeyboard {
     options: Option<String>,
     repeat_delay: Option<i32>,
     repeat_rate: Option<i32>,
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+struct RawPointer {
+    tap: Option<bool>,
+    natural_scroll: Option<bool>,
+    disable_while_typing: Option<bool>,
+    accel_speed: Option<f64>,
+}
+
+fn pointer(
+    name: &str,
+    base: Option<RawPointer>,
+    user: Option<RawPointer>,
+) -> Result<Pointer, Error> {
+    let (b, u) = (base.unwrap_or_default(), user.unwrap_or_default());
+    let accel_speed = u.accel_speed.or(b.accel_speed).unwrap_or(0.0);
+    if !(-1.0..=1.0).contains(&accel_speed) {
+        return Err(Error(format!(
+            "input.{name}.accel_speed must be between -1 and 1"
+        )));
+    }
+    Ok(Pointer {
+        tap: u.tap.or(b.tap).unwrap_or(true),
+        natural_scroll: u.natural_scroll.or(b.natural_scroll).unwrap_or(false),
+        disable_while_typing: u
+            .disable_while_typing
+            .or(b.disable_while_typing)
+            .unwrap_or(true),
+        accel_speed,
+    })
 }
 
 #[derive(Deserialize, Default)]
@@ -177,8 +223,14 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         Some(other) => return Err(Error(format!("mod_key: unknown value {other:?}"))),
     };
 
-    let bk = base.input.and_then(|i| i.keyboard).unwrap_or_default();
-    let uk = user.input.and_then(|i| i.keyboard).unwrap_or_default();
+    let (bi, ui) = (
+        base.input.unwrap_or_default(),
+        user.input.unwrap_or_default(),
+    );
+    let touchpad = pointer("touchpad", bi.touchpad, ui.touchpad)?;
+    let mouse = pointer("mouse", bi.mouse, ui.mouse)?;
+    let bk = bi.keyboard.unwrap_or_default();
+    let uk = ui.keyboard.unwrap_or_default();
     let keyboard = Keyboard {
         layout: uk.layout.or(bk.layout).unwrap_or_default(),
         variant: uk.variant.or(bk.variant).unwrap_or_default(),
@@ -290,6 +342,8 @@ fn merge(base: RawConfig, user: RawConfig) -> Result<Config, Error> {
         startup,
         mod_key,
         keyboard,
+        touchpad,
+        mouse,
         layout,
         default_layout,
         workspaces,
@@ -400,6 +454,20 @@ mod tests {
             ..Mods::default()
         };
         assert_eq!(bind(&c, sx, "x"), Some(&Action::Quit));
+    }
+
+    #[test]
+    fn touchpad_and_mouse_settings() {
+        let d = Config::default();
+        assert!(d.touchpad.tap && !d.touchpad.natural_scroll && d.touchpad.disable_while_typing);
+        let c = Config::parse(
+            "[input.touchpad]\nnatural_scroll = true\n[input.mouse]\naccel_speed = -0.5",
+        )
+        .unwrap();
+        assert!(c.touchpad.natural_scroll && c.touchpad.tap);
+        assert_eq!(c.mouse.accel_speed, -0.5);
+        assert!(Config::parse("[input.mouse]\naccel_speed = 2.0").is_err());
+        assert!(Config::parse("[input.touchpad]\nspeed = 1.0").is_err());
     }
 
     #[test]

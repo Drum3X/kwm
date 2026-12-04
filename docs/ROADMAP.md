@@ -166,6 +166,8 @@ Parçalar: 2.1 layout değiştirme, master ve monocle (2026-12-04 tamamlandı ve
 
 ### Aşama 3: Gerçek donanım
 
+Parçalar: 3.1 TTY'den tek ekran: udev/DRM, libseat, libinput, kwm'in çizdiği imleç, TTY geçişi, touchpad ve fare ayarları, dosyaya kayıt (2026-12-04 yazıldı, denemede); 3.2 birden fazla ekran, ölçek ve yenileme hızı; 3.3 Intel + NVIDIA (HDMI-A-2) ve uyku sonrası dönüş; 3.4 touchpad jestleri; 3.5 xwayland-satellite ile X11 uygulamaları. kwm, grafik oturumun içinde başlatılınca pencere olarak, TTY'den başlatılınca ekranda açılıyor (`--backend` ile seçilebilir).
+
 - udev/DRM backend, libseat ile oturum, libinput (touchpad jestleri dahil).
 - Birden fazla ekran: ekran ekleyip çıkarma, ölçekleme (kesirli ölçek dahil), yenileme hızı.
 - Multi-GPU: iGPU'da render, NVIDIA çıkışına kopyalama.

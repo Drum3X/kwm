@@ -91,7 +91,7 @@ kwm'in içinde açılan her programda `KWM_SOCKET` değişkeni tanımlıdır. Bu
 ~/Projects/kwm/scripts/run msg screenshot ~/kwm.png
 ```
 
-## Aşama 2 (devam ediyor)
+## Aşama 2 (tamamlandı)
 
 Aşama 2'nin bütün parçaları eklendi. Başlatma aynı: `scripts/run`.
 
@@ -352,6 +352,53 @@ Kontrol listesi:
 3. Hatayı düzelt ve kaydet; kırmızı şerit yeşile dönüp kaybolmalı.
 4. Dosyada hata varken kwm'i kapatıp yeniden başlat; varsayılan ayarlarla açılıp kırmızı şeridi göstermeli.
 5. `scripts/run check-config` çalıştır; dosyan geçerliyse "is valid" yazmalı.
+
+## Aşama 3: Gerçek donanım (devam ediyor)
+
+Bu aşamada kwm Plasma'nın içinde pencere olarak değil, ekranı, klavyeyi ve fareyi doğrudan kendisi yöneterek çalışır. Bunun için Plasma'dan çıkmadan başka bir TTY'ye geçip orada giriş yapman gerekir. Plasma kapanmaz; arkada çalışmaya devam eder ve istediğin an ona dönebilirsin.
+
+Önce yapılacaklar (Plasma'dayken):
+
+- Açık işlerini kaydet. Bir şey ters giderse bilgisayarı yeniden başlatman gerekebilir.
+- kwm'i Plasma'dayken bir kez derle ki TTY'de beklemeden açılsın: `cd ~/Projects/kwm && scripts/run --help`.
+- Plasma'nın hangi TTY'de olduğunu öğren: bir terminalde `echo $XDG_VTNR` (genelde 1 ya da 2). Geri dönerken Ctrl+Alt ve bu numaradaki F tuşunu kullanacaksın.
+
+### Önce bir kez: niri ile karşılaştırma
+
+niri, kwm'in örnek aldığı ve aynı kütüphaneyle (Smithay) yazılmış bir compositor. Bu dizüstünde (Intel + NVIDIA) TTY'den sorunsuz açılıp açılmadığını görmek, ileride kwm'de çıkan bir sorunun kwm'den mi sürücüden mi geldiğini ayırt etmemizi sağlar.
+
+1. Plasma'dayken indir: `nix build nixpkgs#niri --no-link`.
+2. Ctrl+Alt+F3 ile TTY3'e geç ve kullanıcı adın ile şifrenle giriş yap.
+3. `timeout 120 nix run nixpkgs#niri` yaz. niri açılır; 2 dakika sonra kendiliğinden kapanır (`timeout` bunun için, bir şey donarsa diye).
+4. Bakılacaklar: dahili ekranda görüntü var mı, fare imleci hareket ediyor mu, harici ekran takılıysa onda da görüntü var mı. niri açılışta kısayol listesini gösterir; Super+Shift+E ve ardından Enter ile hemen çıkabilirsin.
+5. Çıkınca TTY'nin yazı ekranına dönmelisin. `exit` yazıp Ctrl+Alt+F(Plasma'nın numarası) ile Plasma'ya dön.
+
+niri ilk açılışta `~/.config/niri/config.kdl` adlı bir ayar dosyası oluşturur; denemeden sonra silebilirsin.
+
+### 3.1: TTY'den tek ekran
+
+- kwm bir TTY'den başlatılınca ekranı kendisi yönetir. Plasma'nın içindeyken pencere olarak, dışındayken ekranda açılır; bunu kendisi anlar.
+- Değiştirici tuş burada **Super** (Meta), Alt değil. Ayar dosyandaki "Mod" kısayolları Super ile çalışır.
+- Şimdilik yalnızca ana ekran kartına (Intel) bağlı ekranlar kullanılır. Dahili ekran ve Intel'e bağlı çıkışlar çalışır; NVIDIA'ya bağlı HDMI çıkışı 3.3'te gelecek.
+- Fare imlecini artık kwm çiziyor (sistemin imleç teması).
+- Ctrl+Alt+F1…F12 ile TTY'ler arasında geçilebilir. kwm'e geri dönünce ekran ve pencereler yerinde olmalı.
+- Touchpad ayarları ayar dosyasında: `[input.touchpad]` altında `tap` (dokunarak tıklama), `natural_scroll` (ters kaydırma), `disable_while_typing`, `accel_speed`; fare için `[input.mouse]`. Kaydedince hemen uygulanır.
+- kwm'in kaydı `~/.local/state/kwm/kwm.log` dosyasına yazılır (bir önceki çalıştırmanınki `kwm.log.old`). Bir sorun olursa bu dosyaya bakacağım.
+- kwm çökerse ya da kapanırsa TTY'nin yazı ekranına dönülür. Ekran donarsa 5 dakika sonra `timeout` kwm'i kapatır.
+
+Kontrol listesi:
+
+1. Ctrl+Alt+F3 ile TTY3'e geç ve giriş yap.
+2. `cd ~/Projects/kwm && timeout 300 scripts/run` yaz. kwm açılır; 5 dakika sonra kendiliğinden kapanır.
+3. Ekran koyu gri olmalı, ortada fare imleci görünmeli. Fare ve touchpad imleci hareket ettirmeli, imleç ekranın dışına çıkmamalı.
+4. Super+Enter ile Konsole aç. Klavye düzeni Plasma'daki gibi (Türkçe) olmalı; ğ, ş, ı yazılabilmeli.
+5. Touchpad'e dokununca tıklama olmalı; iki parmakla kaydırınca Konsole'daki yazılar kaymalı.
+6. Birkaç pencere daha aç; düzenler, çalışma alanları, animasyonlar ve fareyle taşıma Plasma içindeki gibi çalışmalı.
+7. Ctrl+Alt+F(Plasma'nın numarası) ile Plasma'ya geç, sonra Ctrl+Alt+F3 ile geri dön. kwm'in ekranı geri gelmeli, pencereler yerinde olmalı, klavye ve fare çalışmalı.
+8. kwm açıkken ayar dosyana `[input.touchpad]` altında `natural_scroll = true` yaz ve kaydet; kaydırma yönü hemen değişmeli. Sonra satırı sil.
+9. Super+Shift+E ile çık. TTY'nin yazı ekranına dönmelisin. `exit` yazıp Plasma'ya dön.
+
+Bir şey çalışmazsa Plasma'ya döndükten sonra `~/.local/state/kwm/kwm.log` dosyasına bakmamı söylemen yeterli.
 
 ## Bir sorun görünce
 

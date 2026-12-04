@@ -1,5 +1,6 @@
 mod anim;
 mod backend;
+mod cursor;
 mod handlers;
 mod input;
 mod ipc;
@@ -37,9 +38,11 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Cmd>,
 
-    /// Where to show the output: a window inside the current session, or nowhere (tests).
-    #[arg(long, value_enum, default_value_t = BackendKind::Winit)]
-    backend: BackendKind,
+    /// Where to show the output: a window inside the current session (winit), the real
+    /// screens from a TTY (tty), or nowhere (headless, for tests). By default a window when
+    /// started inside a graphical session, the screens otherwise.
+    #[arg(long, value_enum)]
+    backend: Option<BackendKind>,
 
     /// Config file; default is $XDG_CONFIG_HOME/kwm/config.toml.
     #[arg(long)]
@@ -58,6 +61,7 @@ struct Cli {
 pub enum BackendKind {
     Winit,
     Headless,
+    Tty,
 }
 
 #[derive(Subcommand)]
@@ -190,7 +194,20 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
 }
 
 fn run(cli: Cli) -> anyhow::Result<()> {
-    init_logging();
+    let backend_kind = cli.backend.unwrap_or_else(|| {
+        let graphical = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"]
+            .iter()
+            .any(|v| std::env::var_os(v).is_some());
+        if graphical {
+            BackendKind::Winit
+        } else {
+            BackendKind::Tty
+        }
+    });
+    init_logging(backend_kind == BackendKind::Tty);
+    if backend_kind == BackendKind::Tty {
+        set_session_env();
+    }
 
     let config_path = cli.config.or_else(kwm_config::Config::default_path);
     // A broken config never stops kwm: it starts with the defaults and shows the error.
@@ -205,7 +222,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
-    let mut state = State::new(&mut event_loop, display, config, config_path, cli.backend)?;
+    let mut state = State::new(&mut event_loop, display, config, config_path, backend_kind)?;
     state.config_stamp = state.config_file_stamp();
     if let Some(e) = config_error {
         state.show_notice(
@@ -221,8 +238,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         })
         .map_err(|e| anyhow::anyhow!("config timer: {e}"))?;
 
-    match cli.backend {
+    match backend_kind {
         BackendKind::Winit => backend::winit::init(&mut event_loop, &mut state)?,
+        BackendKind::Tty => backend::tty::init(&mut event_loop, &mut state)?,
         BackendKind::Headless => backend::headless::init(&mut event_loop, &mut state, cli.size)?,
     }
 
@@ -251,10 +269,55 @@ fn shlex_split(s: &str) -> Option<Vec<String>> {
     shlex::split(s).filter(|v| !v.is_empty())
 }
 
-fn init_logging() {
+fn init_logging(to_file: bool) {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    // On a TTY the screen belongs to kwm, so the log goes to a file that outlives a crash.
+    let file = to_file.then(log_file).flatten();
+    match file {
+        Some((path, file)) => {
+            eprintln!("kwm: log in {}", path.display());
+            tracing_subscriber::fmt()
+                .with_env_filter(filter)
+                .with_ansi(false)
+                .with_writer(std::sync::Mutex::new(file))
+                .init();
+            let default_hook = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                tracing::error!(
+                    "kwm crashed: {info}\n{}",
+                    std::backtrace::Backtrace::force_capture()
+                );
+                default_hook(info);
+            }));
+        }
+        None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
+}
+
+/// $XDG_STATE_HOME/kwm/kwm.log; the log of the previous run is kept as kwm.log.old.
+fn log_file() -> Option<(PathBuf, std::fs::File)> {
+    let dir = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?
+        .join("kwm");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("kwm.log");
+    let _ = std::fs::rename(&path, dir.join("kwm.log.old"));
+    let file = std::fs::File::create(&path).ok()?;
+    Some((path, file))
+}
+
+/// What programs started in a session of their own expect to find.
+fn set_session_env() {
+    // SAFETY: called before any other thread is started.
+    unsafe {
+        std::env::set_var("XDG_SESSION_TYPE", "wayland");
+        if std::env::var_os("XDG_CURRENT_DESKTOP").is_none() {
+            std::env::set_var("XDG_CURRENT_DESKTOP", "KDE");
+            std::env::set_var("KDE_SESSION_VERSION", "6");
+        }
+    }
 }
 
 fn check_config(path: Option<PathBuf>) -> anyhow::Result<()> {

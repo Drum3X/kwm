@@ -18,6 +18,17 @@ options = ""
 repeat_delay = 600
 repeat_rate = 25
 
+# Touchpad and mouse; accel_speed goes from -1 (slowest) to 1 (fastest).
+[input.touchpad]
+tap = true
+natural_scroll = false
+disable_while_typing = true
+accel_speed = 0.0
+
+[input.mouse]
+natural_scroll = false
+accel_speed = 0.0
+
 [layout]
 gap = 8
 outer_gap = 8

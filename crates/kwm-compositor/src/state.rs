@@ -114,6 +114,10 @@ pub struct State {
     pub placements: Vec<Placement>,
     next_window_id: u64,
     pub needs_relayout: bool,
+    /// The pointer image clients asked for; only drawn when kwm draws the cursor itself.
+    pub cursor_status: smithay::input::pointer::CursorImageStatus,
+    /// A TTY switch asked for by the key being handled.
+    pub pending_vt: Option<i32>,
 
     pub ipc_path: PathBuf,
 }
@@ -241,6 +245,8 @@ impl State {
             placements: Vec::new(),
             next_window_id: 1,
             needs_relayout: false,
+            cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
+            pending_vt: None,
             ipc_path,
         };
         state.binds = state.resolve_binds();
@@ -340,6 +346,7 @@ impl State {
             self.apply_keyboard(&config.keyboard);
         }
         self.config = config;
+        self.apply_input_settings();
         self.binds = self.resolve_binds();
         self.needs_relayout = true;
         tracing::info!("config reloaded");
@@ -469,11 +476,15 @@ impl State {
         let window = self.windows.get(&id)?;
         let surface = window.toplevel()?.wl_surface().clone();
         let geometry = window.geometry();
+        if matches!(self.backend, Backend::Tty(_)) {
+            return self.tty_snapshot(&surface, geometry);
+        }
         match &mut self.backend {
             Backend::Headless(data) => crate::snapshot::take(&data.renderer, &surface, geometry),
             Backend::Winit(data) => {
                 crate::snapshot::take(data.backend.renderer(), &surface, geometry)
             }
+            Backend::Tty(_) => None,
             Backend::None => None,
         }
     }
@@ -509,6 +520,22 @@ impl State {
             geo.size.w as f64,
             geo.size.h as f64,
         ))
+    }
+
+    /// The area all screens cover together, where the pointer can go.
+    pub fn screens_area(&self) -> Option<Rect> {
+        self.space
+            .outputs()
+            .filter_map(|o| self.space.output_geometry(o))
+            .reduce(|a, b| a.merge(b))
+            .map(|g| {
+                Rect::new(
+                    g.loc.x as f64,
+                    g.loc.y as f64,
+                    g.size.w as f64,
+                    g.size.h as f64,
+                )
+            })
     }
 
     pub fn relayout(&mut self) {

@@ -4,6 +4,7 @@ use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
         InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        PointerMotionEvent,
     },
     input::{
         keyboard::{FilterResult, Keysym, ModifiersState, xkb},
@@ -26,6 +27,15 @@ impl State {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         match event {
             InputEvent::Keyboard { event } => self.on_key::<I>(event),
+            InputEvent::PointerMotion { event } => {
+                let pointer = self.seat.get_pointer().expect("seat has a pointer");
+                let mut pos = pointer.current_location() + event.delta();
+                if let Some(area) = self.screens_area() {
+                    pos.x = pos.x.clamp(area.x, area.right() - 1.0);
+                    pos.y = pos.y.clamp(area.y, area.bottom() - 1.0);
+                }
+                self.pointer_motion(pos, event.time());
+            }
             InputEvent::PointerMotionAbsolute { event } => {
                 let Some(output) = self.space.outputs().next() else {
                     return;
@@ -108,6 +118,15 @@ impl State {
                         FilterResult::Forward
                     };
                 }
+                let vt = handle.modified_sym().raw();
+                let first = Keysym::XF86_Switch_VT_1.raw();
+                if state.backend_kind == crate::BackendKind::Tty
+                    && (first..=Keysym::XF86_Switch_VT_12.raw()).contains(&vt)
+                {
+                    state.pending_vt = Some((vt - first + 1) as i32);
+                    state.suppressed_keys.insert(raw);
+                    return FilterResult::Intercept(None);
+                }
                 let Some(sym) = handle.raw_latin_sym_or_raw_current_sym() else {
                     return FilterResult::Forward;
                 };
@@ -134,6 +153,9 @@ impl State {
             },
         );
         tracing::debug!(code = raw, ?key_state, ?action, "key");
+        if let Some(vt) = self.pending_vt.take() {
+            self.change_vt(vt);
+        }
         if let Some(Some(action)) = action {
             self.restore_chord_layout();
             self.run_action(action);
