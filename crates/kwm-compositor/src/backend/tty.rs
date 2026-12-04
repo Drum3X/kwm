@@ -161,6 +161,12 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, state: &mut State) -> an
              other graphical session on it"
         );
     }
+    if state.space.outputs().next().is_none() {
+        anyhow::bail!("no screen could be started; the log says why");
+    }
+    let Backend::Tty(tty) = &mut state.backend else {
+        unreachable!()
+    };
 
     let renderer = tty
         .gpus
@@ -496,23 +502,19 @@ impl State {
         want: Option<kwm_config::OutputMode>,
     ) -> Option<DrmMode> {
         let modes = connector.modes();
-        let preferred = modes
+        let infos: Vec<ModeInfo> = modes
             .iter()
-            .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
-            .or_else(|| modes.first())
-            .copied();
-        let want = want?;
-        let hz = |m: &DrmMode| Mode::from(*m).refresh as f64 / 1000.0;
-        let same = modes
-            .iter()
-            .filter(|m| m.size() == (want.width as u16, want.height as u16));
-        let picked = match want.refresh {
-            Some(r) => same.min_by(|a, b| (hz(a) - r).abs().total_cmp(&(hz(b) - r).abs())),
-            None => same.max_by(|a, b| hz(a).total_cmp(&hz(b))),
-        };
-        match picked {
-            Some(m) => Some(*m),
-            None => {
+            .map(|m| ModeInfo {
+                width: m.size().0 as i32,
+                height: m.size().1 as i32,
+                hz: Mode::from(*m).refresh as f64 / 1000.0,
+                preferred: m.mode_type().contains(ModeTypeFlags::PREFERRED),
+            })
+            .collect();
+        match choose_mode(&infos, want) {
+            Ok(i) => i.map(|i| modes[i]),
+            Err(fallback) => {
+                let want = want.expect("only a wanted mode can be missing");
                 let mut sizes: Vec<String> = modes
                     .iter()
                     .map(|m| format!("{}x{}", m.size().0, m.size().1))
@@ -528,10 +530,9 @@ impl State {
                         sizes.join(", ")
                     ),
                 );
-                preferred
+                fallback.map(|i| modes[i])
             }
         }
-        .or(preferred)
     }
 
     /// Applies the screen modes and on/off settings of a reloaded config.
@@ -893,6 +894,38 @@ impl State {
     }
 }
 
+struct ModeInfo {
+    width: i32,
+    height: i32,
+    hz: f64,
+    preferred: bool,
+}
+
+/// Index of the mode to use: the one the config asks for, or the preferred one (the first
+/// when none is marked). Without a refresh rate the highest one for the size is taken. A size
+/// the screen does not have gives `Err` with the preferred mode.
+fn choose_mode(
+    modes: &[ModeInfo],
+    want: Option<kwm_config::OutputMode>,
+) -> Result<Option<usize>, Option<usize>> {
+    let preferred = modes
+        .iter()
+        .position(|m| m.preferred)
+        .or((!modes.is_empty()).then_some(0));
+    let Some(want) = want else {
+        return Ok(preferred);
+    };
+    let same = modes
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| (m.width, m.height) == (want.width, want.height));
+    let picked = match want.refresh {
+        Some(r) => same.min_by(|(_, a), (_, b)| (a.hz - r).abs().total_cmp(&(b.hz - r).abs())),
+        None => same.max_by(|(_, a), (_, b)| a.hz.total_cmp(&b.hz)),
+    };
+    picked.map(|(i, _)| Some(i)).ok_or(preferred)
+}
+
 fn tty_of(backend: &mut Backend) -> Option<&mut TtyData> {
     match backend {
         Backend::Tty(tty) => Some(tty),
@@ -916,5 +949,46 @@ fn apply_pointer_settings(
     }
     if device.config_accel_is_available() {
         let _ = device.config_accel_set_speed(settings.accel_speed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(width: i32, height: i32, hz: f64, preferred: bool) -> ModeInfo {
+        ModeInfo {
+            width,
+            height,
+            hz,
+            preferred,
+        }
+    }
+
+    #[test]
+    fn modes_are_chosen_from_the_config_or_the_screen() {
+        let modes = [
+            m(1920, 1080, 60.0, false),
+            m(1920, 1080, 144.0, true),
+            m(1280, 720, 60.0, false),
+        ];
+        let want = |width, height, refresh| {
+            Some(kwm_config::OutputMode {
+                width,
+                height,
+                refresh,
+            })
+        };
+        assert_eq!(choose_mode(&modes, None), Ok(Some(1)));
+        assert_eq!(choose_mode(&modes, want(1920, 1080, None)), Ok(Some(1)));
+        assert_eq!(
+            choose_mode(&modes, want(1920, 1080, Some(59.9))),
+            Ok(Some(0))
+        );
+        assert_eq!(choose_mode(&modes, want(1280, 720, None)), Ok(Some(2)));
+        assert_eq!(choose_mode(&modes, want(800, 600, None)), Err(Some(1)));
+        let unmarked = [m(1366, 768, 60.0, false)];
+        assert_eq!(choose_mode(&unmarked, None), Ok(Some(0)));
+        assert_eq!(choose_mode(&[], None), Ok(None));
     }
 }
