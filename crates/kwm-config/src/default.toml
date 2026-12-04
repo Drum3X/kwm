@@ -116,6 +116,10 @@ layouts = []
 "Mod+Shift+Page_Down" = "move-to-workspace-next"
 "Mod+Shift+Page_Up" = "move-to-workspace-previous"
 
+# Undo and redo changes to the arrangement of the current workspace (50 steps each).
+"Mod+Z" = "undo"
+"Mod+Shift+Z" = "redo"
+
 # Floating windows. Dialogs and windows with a fixed size float on their own.
 # Mouse: Mod + left drag moves a floating window, or swaps a tiled one with the window it is
 # dropped on; Mod + right drag resizes from the nearest corner (for tiled windows, the column,

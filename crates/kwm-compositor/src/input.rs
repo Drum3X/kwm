@@ -234,13 +234,15 @@ impl State {
         if let Some(drag) = self.drag {
             if state == ButtonState::Released && button == drag.button {
                 self.drag = None;
+                let mut changed = drag.last != drag.start;
                 if drag.kind == DragKind::SwapTiled {
-                    self.drop_swapped(drag.id, pointer.current_location());
+                    changed = self.drop_swapped(drag.id, pointer.current_location());
                 }
                 if let DragKind::ResizeTiled(..) = drag.kind {
                     self.workspaces.end_resize();
                     self.needs_relayout = true;
                 }
+                self.workspaces.end_change(changed);
             }
             return;
         }
@@ -286,6 +288,7 @@ impl State {
             (BTN_RIGHT, false) => DragKind::ResizeTiled(edges.0, edges.1),
             _ => return false,
         };
+        self.workspaces.begin_change();
         self.drag = Some(Drag {
             id,
             button,
@@ -338,7 +341,7 @@ impl State {
         }
     }
 
-    fn drop_swapped(&mut self, id: WindowId, at: Point<f64, Logical>) {
+    fn drop_swapped(&mut self, id: WindowId, at: Point<f64, Logical>) -> bool {
         let target = self.placements.iter().find(|p| {
             p.visible
                 && p.id != id
@@ -348,10 +351,10 @@ impl State {
                 && at.y >= p.rect.y
                 && at.y < p.rect.bottom()
         });
-        if let Some(target) = target.map(|p| p.id) {
-            self.workspaces.swap_windows(id, target);
-        }
         self.needs_relayout = true;
+        target
+            .map(|p| p.id)
+            .is_some_and(|t| self.workspaces.swap_windows(id, t))
     }
 
     fn mod_held(&self) -> bool {

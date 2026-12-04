@@ -604,3 +604,47 @@ fn master_stack_heights_follow_the_mouse() {
     kwm.expect_geometry("blue", (708, 464, 564, 248));
     kwm.expect_geometry("red", (8, 8, 692, 704));
 }
+
+#[test]
+fn undo_and_redo_from_the_keyboard() {
+    const META: u32 = 125;
+    const SHIFT: u32 = 42;
+    const KEY_Z: u32 = 44;
+    const BTN_LEFT: u32 = 272;
+    let kwm = Kwm::start("undo", "");
+    kwm.spawn_client("red", "ff0000");
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.spawn_client("green", "00ff00");
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+
+    kwm.action("move-left");
+    kwm.expect_geometry("green", (8, 8, 628, 704));
+    kwm.chord(&[META, KEY_Z]);
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.expect_geometry("green", (644, 8, 628, 704));
+
+    // A mouse swap is one step.
+    kwm.key(META, true);
+    for req in [
+        Request::PointerMotion { x: 320.0, y: 360.0 },
+        Request::PointerButton {
+            button: BTN_LEFT,
+            pressed: true,
+        },
+        Request::PointerMotion { x: 700.0, y: 360.0 },
+        Request::PointerMotion { x: 960.0, y: 360.0 },
+        Request::PointerButton {
+            button: BTN_LEFT,
+            pressed: false,
+        },
+    ] {
+        assert_eq!(kwm.send(req), Reply::Ok);
+    }
+    kwm.key(META, false);
+    kwm.expect_geometry("red", (644, 8, 628, 704));
+    kwm.chord(&[META, KEY_Z]);
+    kwm.expect_geometry("red", (8, 8, 628, 704));
+    kwm.chord(&[META, SHIFT, KEY_Z]);
+    kwm.expect_geometry("red", (644, 8, 628, 704));
+    kwm.expect_geometry("green", (8, 8, 628, 704));
+}

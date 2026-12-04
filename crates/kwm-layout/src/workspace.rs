@@ -39,7 +39,7 @@ impl LayoutKind {
         }
     }
 
-    fn build(self, settings: Settings) -> Box<dyn Layout> {
+    fn build(self, settings: Settings) -> Box<dyn Tiling> {
         match self {
             LayoutKind::Scrolling => Box::new(Scrolling::new(settings)),
             LayoutKind::Strip => Box::new(Strip::new(settings)),
@@ -72,8 +72,8 @@ impl FromStr for LayoutKind {
 
 pub struct Workspace {
     kind: LayoutKind,
-    active: Box<dyn Layout>,
-    saved: Vec<(LayoutKind, Box<dyn Layout>)>,
+    active: Box<dyn Tiling>,
+    saved: Vec<(LayoutKind, Box<dyn Tiling>)>,
     settings: Settings,
     /// Floating windows, bottom to top. They are drawn above the tiled ones.
     floating: Vec<Floater>,
@@ -82,6 +82,34 @@ pub struct Workspace {
     float_memory: HashMap<WindowId, Floater>,
     last_area: Option<Rect>,
     last_tiled: HashMap<WindowId, Rect>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
+    /// Taken when a mouse drag starts, kept if the drag changed anything.
+    pending: Option<Snapshot>,
+}
+
+/// How many changes each workspace can take back.
+const UNDO_STEPS: usize = 50;
+
+/// A tiled layout that can be copied, so a workspace can keep earlier states for undo.
+pub trait Tiling: Layout {
+    fn clone_box(&self) -> Box<dyn Tiling>;
+}
+
+impl<T: Layout + Clone + 'static> Tiling for T {
+    fn clone_box(&self) -> Box<dyn Tiling> {
+        Box::new(self.clone())
+    }
+}
+
+/// The arrangement of a workspace at one moment: what undo goes back to.
+struct Snapshot {
+    kind: LayoutKind,
+    active: Box<dyn Tiling>,
+    saved: Vec<(LayoutKind, Box<dyn Tiling>)>,
+    floating: Vec<Floater>,
+    floating_focus: bool,
+    float_memory: HashMap<WindowId, Floater>,
 }
 
 /// A floating window. Position and size are relative to the working area; a size of zero means
@@ -116,6 +144,9 @@ impl Workspace {
             float_memory: HashMap::new(),
             last_area: None,
             last_tiled: HashMap::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            pending: None,
         }
     }
 
@@ -164,6 +195,112 @@ impl Workspace {
         let i = all.iter().position(|k| *k == self.kind).unwrap_or(0) as isize;
         let n = all.len() as isize;
         self.set_layout(all[(i + step).rem_euclid(n) as usize])
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            kind: self.kind,
+            active: self.active.clone_box(),
+            saved: self
+                .saved
+                .iter()
+                .map(|(k, l)| (*k, l.clone_box()))
+                .collect(),
+            floating: self.floating.clone(),
+            floating_focus: self.floating_focus,
+            float_memory: self.float_memory.clone(),
+        }
+    }
+
+    /// Puts back an earlier arrangement and returns the current one. Windows closed since
+    /// then are left out; windows opened since then keep their current layer and join the
+    /// tiled layout next to the focused window. Focus stays on the same window.
+    fn restore(&mut self, s: Snapshot) -> Snapshot {
+        let current = self.snapshot();
+        let live = self.windows();
+        let focus = self.focused();
+        let live_floating = std::mem::take(&mut self.floating);
+        self.kind = s.kind;
+        self.active = s.active;
+        self.saved = s.saved;
+        self.floating_focus = s.floating_focus;
+        self.float_memory = s.float_memory;
+        self.floating = s
+            .floating
+            .into_iter()
+            .filter(|f| live.contains(&f.id))
+            .collect();
+        for id in self.active.windows() {
+            if !live.contains(&id) || self.is_floating(id) {
+                self.active.remove_window(id);
+            }
+        }
+        for id in live {
+            if self.is_floating(id) || self.active.windows().contains(&id) {
+                continue;
+            }
+            match live_floating.iter().find(|f| f.id == id) {
+                Some(f) => self.floating.push(*f),
+                None => self.active.add_window(id),
+            }
+        }
+        if self.floating.is_empty() {
+            self.floating_focus = false;
+        }
+        if let Some(id) = focus {
+            self.focus_window(id);
+        }
+        current
+    }
+
+    fn remember(&mut self, before: Snapshot) {
+        if self.undo.len() == UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        self.undo.push(before);
+        self.redo.clear();
+    }
+
+    fn undo(&mut self) -> bool {
+        let Some(s) = self.undo.pop() else {
+            return false;
+        };
+        let now = self.restore(s);
+        self.redo.push(now);
+        true
+    }
+
+    fn redo(&mut self) -> bool {
+        let Some(s) = self.redo.pop() else {
+            return false;
+        };
+        let now = self.restore(s);
+        self.undo.push(now);
+        true
+    }
+
+    /// Starts a change made of many steps, such as a mouse drag, that undo takes back at once.
+    pub fn begin_change(&mut self) {
+        self.pending = Some(self.snapshot());
+    }
+
+    pub fn end_change(&mut self, changed: bool) {
+        if let Some(before) = self.pending.take()
+            && changed
+        {
+            self.remember(before);
+        }
+    }
+
+    fn apply_now(&mut self, cmd: Command) -> bool {
+        match cmd {
+            Command::SetLayout(kind) => self.set_layout(kind),
+            Command::CycleLayout(step) => self.cycle_layout(step),
+            Command::ToggleFloating => self.toggle_floating(),
+            Command::SwitchFocusFloating => self.switch_focus_floating(),
+            _ if self.on_floating() => self.apply_floating(cmd).unwrap_or(false),
+            _ => self.active.apply(cmd),
+        }
     }
 
     pub fn is_floating(&self, id: WindowId) -> bool {
@@ -397,14 +534,28 @@ impl Layout for Workspace {
         all
     }
 
+    /// Changes to the arrangement are remembered for undo; moving focus and the steps of a
+    /// mouse resize (remembered as a whole by [`Workspace::begin_change`]) are not.
     fn apply(&mut self, cmd: Command) -> bool {
         match cmd {
-            Command::SetLayout(kind) => self.set_layout(kind),
-            Command::CycleLayout(step) => self.cycle_layout(step),
-            Command::ToggleFloating => self.toggle_floating(),
-            Command::SwitchFocusFloating => self.switch_focus_floating(),
-            _ if self.on_floating() => self.apply_floating(cmd).unwrap_or(false),
-            _ => self.active.apply(cmd),
+            Command::Undo => self.undo(),
+            Command::Redo => self.redo(),
+            Command::Focus(_)
+            | Command::FocusFirst
+            | Command::FocusLast
+            | Command::SwitchFocusFloating
+            | Command::CenterFocused
+            | Command::Resize { .. }
+            | Command::FocusWorkspace(_)
+            | Command::MoveToWorkspace(_) => self.apply_now(cmd),
+            _ => {
+                let before = self.snapshot();
+                let changed = self.apply_now(cmd);
+                if changed {
+                    self.remember(before);
+                }
+                changed
+            }
         }
     }
 
@@ -602,6 +753,91 @@ mod tests {
     }
 
     #[test]
+    fn undo_and_redo_take_back_arrangement_changes() {
+        let mut w = ws(3);
+        let order = |w: &Workspace| w.windows();
+        assert!(!w.apply(Command::Undo));
+        assert!(w.apply(Command::Move(Direction::Left)));
+        let moved = order(&w);
+        assert_ne!(moved, vec![WindowId(1), WindowId(2), WindowId(3)]);
+        // Moving focus is not a change undo goes back over.
+        assert!(w.apply(Command::Focus(Direction::Left)));
+        let focus = w.focused();
+        assert!(w.apply(Command::Undo));
+        assert_eq!(order(&w), vec![WindowId(1), WindowId(2), WindowId(3)]);
+        assert_eq!(w.focused(), focus);
+        assert!(!w.apply(Command::Undo));
+        assert!(w.apply(Command::Redo));
+        assert_eq!(order(&w), moved);
+        assert!(!w.apply(Command::Redo));
+
+        // Layout switches and floating come back too.
+        w.apply(Command::SetLayout(LayoutKind::Master));
+        w.apply(Command::ToggleFloating);
+        let floated = w.focused().unwrap();
+        assert!(w.is_floating(floated));
+        w.apply(Command::Undo);
+        assert!(!w.is_floating(floated));
+        w.apply(Command::Undo);
+        assert_eq!(w.kind(), LayoutKind::Scrolling);
+        // A new change drops what could be redone.
+        w.apply(Command::Promote);
+        w.apply(Command::CycleWidth);
+        assert!(!w.apply(Command::Redo));
+    }
+
+    #[test]
+    fn undo_keeps_the_windows_that_exist_now() {
+        let mut w = ws(3);
+        w.apply(Command::SetLayout(LayoutKind::Master));
+        w.remove_window(WindowId(2));
+        w.add_window(WindowId(4));
+        w.add_floating(WindowId(5), 100.0, 100.0);
+        assert!(w.apply(Command::Undo));
+        assert_eq!(w.kind(), LayoutKind::Scrolling);
+        let mut all = w.windows();
+        all.sort();
+        assert_eq!(
+            all,
+            vec![WindowId(1), WindowId(3), WindowId(4), WindowId(5)]
+        );
+        assert!(w.is_floating(WindowId(5)));
+        assert_eq!(w.focused(), Some(WindowId(5)));
+    }
+
+    #[test]
+    fn a_drag_is_one_step_and_history_is_bounded() {
+        let area = Rect::new(0.0, 0.0, 1000.0, 600.0);
+        let mut w = ws(2);
+        let start = w.arrange(area);
+        w.begin_change();
+        for _ in 0..10 {
+            w.apply(Command::Resize {
+                dx: 10.0,
+                dy: 0.0,
+                from_top: false,
+            });
+            w.arrange(area);
+        }
+        w.end_change(true);
+        assert!(w.apply(Command::Undo));
+        assert_eq!(w.arrange(area), start);
+        assert!(!w.apply(Command::Undo));
+        w.begin_change();
+        w.end_change(false);
+        assert!(!w.apply(Command::Undo));
+
+        for _ in 0..UNDO_STEPS + 10 {
+            w.apply(Command::CycleWidth);
+        }
+        let mut steps = 0;
+        while w.apply(Command::Undo) {
+            steps += 1;
+        }
+        assert_eq!(steps, UNDO_STEPS);
+    }
+
+    #[test]
     fn cycle_wraps_around() {
         let mut w = ws(1);
         assert!(w.apply(Command::CycleLayout(-1)));
@@ -650,6 +886,8 @@ mod tests {
             (-2i32..3).prop_map(Command::AdjustMasterCount),
             kind.prop_map(Command::SetLayout),
             (-1isize..2).prop_map(Command::CycleLayout),
+            Just(Command::Undo),
+            Just(Command::Redo),
             (-300.0f64..300.0, -300.0f64..300.0).prop_map(|(dx, dy)| Command::Resize {
                 dx,
                 dy,

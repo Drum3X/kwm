@@ -146,6 +146,14 @@ impl Workspaces {
             .is_some_and(|i| self.list[i].is_floating(id))
     }
 
+    pub fn begin_change(&mut self) {
+        self.list[self.active].begin_change();
+    }
+
+    pub fn end_change(&mut self, changed: bool) {
+        self.list[self.active].end_change(changed);
+    }
+
     pub fn set_floating_size(&mut self, id: WindowId, w: f64, h: f64) -> bool {
         match self.workspace_of(id) {
             Some(i) => self.list[i].set_floating_size(id, w, h),
@@ -317,6 +325,7 @@ mod tests {
         Float,
         SwitchLayer,
         FloatMove(usize),
+        Undo(bool),
     }
 
     proptest! {
@@ -333,6 +342,7 @@ mod tests {
             2 => Just(Op::Float),
             1 => Just(Op::SwitchLayer),
             1 => (0usize..4).prop_map(Op::FloatMove),
+            2 => any::<bool>().prop_map(Op::Undo),
         ], 0..80)) {
             let mut w = ws(3);
             let mut live: Vec<WindowId> = Vec::new();
@@ -364,6 +374,9 @@ mod tests {
                     }
                     Op::Next(fwd) => {
                         w.apply(Command::FocusWorkspace(if fwd { Next } else { Previous }));
+                    }
+                    Op::Undo(back) => {
+                        w.apply(if back { Command::Undo } else { Command::Redo });
                     }
                     Op::Count(n) => w.set_count(n),
                     Op::Float => {

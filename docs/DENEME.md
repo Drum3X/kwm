@@ -253,6 +253,29 @@ Kontrol listesi:
 2. Alt + sağ tıkla bir pencereyi sağ kenarına yakın yerden tutup sağa sürükle; genişlemeli.
 3. Aynı şeyleri Alt+T (master), Alt+W (dwindle) ve Alt+V (strip) ile dene. dwindle'da bir köşeden tutup çapraz sürükleyince hem genişlik hem yükseklik değişmeli.
 
+### 2.5: Geri alma
+
+Her çalışma alanı, düzeninde yaptığın son 50 değişikliği hatırlar ve geri alabilir.
+
+| Tuş | Ne yapar |
+|---|---|
+| Alt+Z | Son değişikliği geri alır |
+| Alt+Ctrl+Z | Geri aldığını yeniden yapar (ayarlarında; varsayılanı Alt+Shift+Z) |
+
+Geri alınabilenler: pencereleri taşımak, sütuna katmak ya da ayırmak, genişlik ve oran ayarları, layout değiştirmek, kayan yapmak ve fareyle sürüklemek. Bir fare sürüklemesi, ne kadar uzun sürerse sürsün tek adımdır.
+
+Geri alınmayanlar: yalnızca odağı değiştiren tuşlar (Alt+H/J/K/L gibi) geçmişe yazılmaz, bu yüzden geri alma onların üstünden atlar. Pencerelerin açılıp kapanması da geri alınmaz. Geri döndüğün durumda o arada kapanmış bir pencere varsa düzenden çıkar; o arada açılmış bir pencere varsa düzene eklenir. Odak geri almadan sonra da aynı pencerede kalır.
+
+Her çalışma alanının geçmişi ayrıdır: Alt+2'deyken Alt+Z yalnızca 2. çalışma alanındaki değişiklikleri geri alır.
+
+Kontrol listesi:
+
+1. Üç Konsole aç. Alt+Ctrl+H ile birini sola taşı, Alt+Z'ye bas; eski yerine dönmeli. Alt+Ctrl+Z ile yeniden taşınmalı.
+2. Alt+T ile master'a geç, Alt+Z'ye bas; önceki layout'a dönmeli.
+3. Alt'la fareyle bir pencereyi başka bir pencereyle yer değiştir, ya da sağ tıkla boyutlandır. Alt+Z tek basışta bütün sürüklemeyi geri almalı.
+4. Birkaç değişiklik yap, aralarda Alt+H/L ile odağı gez. Alt+Z odak hareketlerini atlayıp yalnızca değişiklikleri geri almalı.
+5. Bir değişiklik yap, sonra bir pencereyi kapat ve Alt+Z'ye bas; kapanan pencere geri gelmemeli, diğerleri eski düzene dönmeli.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

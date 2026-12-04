@@ -24,6 +24,7 @@
 "Mod+Shift+9" = "none"
 "Mod+Shift+Page_Down" = "none"
 "Mod+Shift+Page_Up" = "none"
+"Mod+Shift+Z" = "none"
 
 "Mod+Ctrl+Q" = "quit"
 "Mod+Ctrl+H" = "move-left"
@@ -42,3 +43,4 @@
 "Mod+Ctrl+9" = "move-to-workspace 9"
 "Mod+Ctrl+Page_Down" = "move-to-workspace-next"
 "Mod+Ctrl+Page_Up" = "move-to-workspace-previous"
+"Mod+Ctrl+Z" = "redo"

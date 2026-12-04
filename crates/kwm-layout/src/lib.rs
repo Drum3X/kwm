@@ -18,7 +18,7 @@ pub use master::Master;
 pub use monocle::Monocle;
 pub use scrolling::Scrolling;
 pub use strip::Strip;
-pub use workspace::{Floater, LayoutKind, Taken, Workspace};
+pub use workspace::{Floater, LayoutKind, Taken, Tiling, Workspace};
 pub use workspaces::{WorkspaceTarget, Workspaces};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -64,6 +64,10 @@ pub enum Command {
     ToggleFloating,
     /// Moves focus between the floating layer and the tiled layout.
     SwitchFocusFloating,
+    /// Takes back the last change to the workspace's arrangement.
+    Undo,
+    /// Applies again a change taken back with [`Command::Undo`].
+    Redo,
     /// Grows the focused window by this many logical pixels in each direction (negative
     /// shrinks), as far as the layout lets it. Mouse resizing sends this.
     /// `from_top` says the window is held by its top edge; layouts that move an edge shared
