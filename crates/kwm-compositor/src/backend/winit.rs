@@ -13,11 +13,16 @@ use smithay::{
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
 
-use crate::{backend::Backend, state::State};
+use crate::{
+    backend::{Backend, inhibit::ShortcutInhibit},
+    state::State,
+};
 
 pub const CLEAR_COLOR: [f32; 4] = [0.12, 0.12, 0.14, 1.0];
 
 pub struct WinitData {
+    /// Dropped before the window it belongs to.
+    inhibit: Option<ShortcutInhibit>,
     pub backend: WinitGraphicsBackend<GlesRenderer>,
     pub damage_tracker: OutputDamageTracker,
     pub output: Output,
@@ -67,8 +72,13 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, state: &mut State) -> an
     };
     state.dmabuf = Some((dmabuf_state, global));
 
+    let inhibit = ShortcutInhibit::new(backend.window()).unwrap_or_else(|e| {
+        tracing::warn!("cannot keep the host's shortcuts out: {e}");
+        None
+    });
     let damage_tracker = OutputDamageTracker::from_output(&output);
     state.backend = Backend::Winit(Box::new(WinitData {
+        inhibit,
         backend,
         damage_tracker,
         output,
@@ -77,30 +87,37 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, state: &mut State) -> an
 
     event_loop
         .handle()
-        .insert_source(winit, |event, _, state| match event {
-            WinitEvent::Resized { size, .. } => {
-                if let Backend::Winit(data) = &state.backend {
-                    data.output.change_current_state(
-                        Some(Mode {
-                            size,
-                            refresh: 60_000,
-                        }),
-                        None,
-                        None,
-                        None,
-                    );
-                }
-                state.needs_relayout = true;
+        .insert_source(winit, |event, _, state| {
+            if let Backend::Winit(data) = &mut state.backend
+                && let Some(inhibit) = &mut data.inhibit
+            {
+                inhibit.dispatch();
             }
-            WinitEvent::Input(event) => state.process_input_event(event),
-            WinitEvent::Focus(focused) => {
-                tracing::debug!(focused, "window focus changed");
-                if !focused {
-                    state.release_all_keys();
+            match event {
+                WinitEvent::Resized { size, .. } => {
+                    if let Backend::Winit(data) = &state.backend {
+                        data.output.change_current_state(
+                            Some(Mode {
+                                size,
+                                refresh: 60_000,
+                            }),
+                            None,
+                            None,
+                            None,
+                        );
+                    }
+                    state.needs_relayout = true;
                 }
+                WinitEvent::Input(event) => state.process_input_event(event),
+                WinitEvent::Focus(focused) => {
+                    tracing::debug!(focused, "window focus changed");
+                    if !focused {
+                        state.release_all_keys();
+                    }
+                }
+                WinitEvent::Redraw => state.render_winit(),
+                WinitEvent::CloseRequested => state.loop_signal.stop(),
             }
-            WinitEvent::Redraw => state.render_winit(),
-            WinitEvent::CloseRequested => state.loop_signal.stop(),
         })
         .map_err(|e| anyhow!("winit source: {e}"))?;
     Ok(())

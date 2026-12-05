@@ -563,13 +563,14 @@ Kontrol listesi (Plasma'dayken `scripts/plasma-nested`; kwm Plasma'nın içinde 
 - kwm'in kendi kısayolları önce gelir; Plasma'nın kısayolları yalnızca kwm'de karşılığı olmayan tuşlarda çalışır. kwm'in bir kısayolu kullanıldıktan sonra Meta'yı bırakmak başlatıcıyı açmaz.
 - KWin'in DBus arayüzünün ilk parçası da eklendi (`org.kde.KWin.activeOutputName`): Plasma başlatıcıyı hangi ekranda açacağını buradan soruyor.
 - Plasma (ya da KWin) zaten çalışırken bu servisler kwm'e geçmez; kwm onları yalnızca boşsa alır. Plasma'nın içinden pencere olarak çalışan normal kwm'de (scripts/run) bu yüzden kapalıdır; `scripts/plasma-nested` ise kendi DBus oturumunda çalıştığı için açıktır.
+- kwm Plasma'nın içinde pencere olarak çalışırken dıştaki KWin'den, pencere odaktayken kendi kısayollarını devre dışı bırakmasını istiyor (sanal makine programlarının kullandığı zwp_keyboard_shortcuts_inhibit). Böylece Alt+F1 ve Meta iç içe oturuma gidiyor; pencereden çıkınca dıştaki kısayollar geri gelir.
 - Henüz yok: Sistem Ayarları'nın Kısayollar sayfasında yapılan değişikliklerin dosyaya kaydedilmesi (oturum boyunca geçerli olur), kısayol bağlamları, KWin'in kendi kısayolları (masaüstüne geç, pencere kapat gibi; kwm'in kendi kısayolları onların yerini tutuyor).
 
 Kontrol listesi (Plasma ekrandayken `scripts/plasma-nested`; kwm Plasma'nın içinde pencere olarak açılır, panel gelene kadar bekle):
 
-1. kwm penceresine tıkla ve Alt+F1'e bas: başlatıcı açılmalı. Tekrar basınca kapanmalı. (Meta tuşu dıştaki Plasma'ya gittiği için iç içe denemede Meta yerine Alt+F1.)
+1. kwm penceresine tıkla ve Alt+F1'e bas: iç içe Plasma'nın başlatıcısı açılmalı (dıştaki değil). Tekrar basınca kapanmalı. Yalnızca Meta'ya basıp bırakmak da aynısını yapmalı.
 2. Başlatıcı açıkken bir şey yaz: arama çalışmalı.
-3. Ses açma/kısma tuşları: iç içe denemede dıştaki Plasma onları alır; bunlar 4.5'teki oturumda denenecek.
+3. kwm penceresinin dışına (dıştaki Plasma'ya) tıkla ve Alt+F1'e bas: bu sefer dıştaki başlatıcı açılmalı.
 
 Not: kwm penceresi ekranda değilken (başka bir TTY'ye geçince ya da ekran kilitliyken) iç içe kwm çizim yapmaz; o sırada açılan plasmashell paneli getirmeden bekler. Denemeyi Plasma ekrandayken yap.
 

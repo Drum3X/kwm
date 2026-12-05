@@ -25,6 +25,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 shlex = "1"
 smithay-client-toolkit = { version = "0.21", default-features = false }
+wayland-client = { version = "0.31", features = ["system"] }
 fontdb = "0.24.0"
 ab_glyph = "0.2.32"
 xcursor = "0.3"

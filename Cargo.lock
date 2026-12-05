@@ -1032,6 +1032,7 @@ dependencies = [
  "smithay-drm-extras",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
  "xcursor",
  "zbus",
 ]

@@ -1,4 +1,5 @@
 pub mod headless;
+pub mod inhibit;
 pub mod tty;
 pub mod winit;
 
