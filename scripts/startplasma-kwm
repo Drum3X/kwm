@@ -61,3 +61,5 @@ while kill -0 $plasma 2>/dev/null; do
   wait $plasma
 done
 kill $watch 2>/dev/null
+# SDDM takes exit code 1 for "login failed" and then does not bring the login screen back.
+exit 0

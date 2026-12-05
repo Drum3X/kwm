@@ -495,8 +495,8 @@ impl GlobalAccel {
     }
 
     /// Sends what a key event triggered: signals to applications, and for .desktop file
-    /// components the program to start (returned).
-    pub fn send(&self, triggers: Vec<Trigger>) -> Vec<String> {
+    /// components the program and action to start (returned).
+    pub fn send(&self, triggers: Vec<Trigger>) -> Vec<(String, String)> {
         let mut launch = Vec::new();
         for t in triggers {
             let (component, action, pressed) = match t {
@@ -512,7 +512,7 @@ impl GlobalAccel {
             };
             if service {
                 if pressed {
-                    launch.push(component);
+                    launch.push((component, action));
                 }
                 continue;
             }
@@ -560,29 +560,30 @@ fn kglobalshortcutsrc() -> std::path::PathBuf {
 }
 
 impl State {
-    /// Starts the program of a .desktop file found in the application directories.
-    pub fn launch_desktop_file(&self, name: &str) {
+    /// Starts a .desktop file's program, or one of its actions, like kglobalacceld: the file
+    /// is looked for among the applications, then in kglobalaccel/ (KRunner's is there).
+    pub fn launch_desktop_file(&self, name: &str, action: &str) {
         let dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/share".into());
         let home = std::env::var_os("XDG_DATA_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| {
                 std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
             });
-        let file = home
+        let roots: Vec<std::path::PathBuf> = home
             .into_iter()
             .chain(dirs.split(':').map(std::path::PathBuf::from))
-            .map(|d| d.join("applications").join(name))
+            .collect();
+        let file = ["applications", "kglobalaccel"]
+            .iter()
+            .flat_map(|sub| roots.iter().map(move |d| d.join(sub).join(name)))
             .find(|p| p.is_file());
         let Some(file) = file else {
             tracing::warn!(name, "desktop file for a shortcut not found");
             return;
         };
         let text = std::fs::read_to_string(&file).unwrap_or_default();
-        let exec = text
-            .lines()
-            .skip_while(|l| l.trim() != "[Desktop Entry]")
-            .find_map(|l| l.strip_prefix("Exec="));
-        let Some(exec) = exec else {
+        let Some(exec) = desktop_exec(&text, action) else {
+            tracing::warn!(name, action, "no Exec for a shortcut in the desktop file");
             return;
         };
         let argv: Vec<String> = shlex::split(exec)
@@ -592,6 +593,20 @@ impl State {
             .collect();
         self.spawn(&argv);
     }
+}
+
+/// The Exec line of `[Desktop Entry]` for "_launch", or of `[Desktop Action <action>]`.
+fn desktop_exec<'a>(text: &'a str, action: &str) -> Option<&'a str> {
+    let group = if action == "_launch" {
+        "[Desktop Entry]".to_string()
+    } else {
+        format!("[Desktop Action {action}]")
+    };
+    text.lines()
+        .skip_while(|l| l.trim() != group)
+        .skip(1)
+        .take_while(|l| !l.trim_start().starts_with('['))
+        .find_map(|l| l.strip_prefix("Exec="))
 }
 
 /// The beginning of KWin's own DBus interface (org.kde.KWin, /KWin), which Plasma asks for
@@ -613,5 +628,27 @@ impl KWinObject {
     #[zbus(name = "currentDesktop")]
     fn current_desktop(&self) -> i32 {
         1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::desktop_exec;
+
+    const SPECTACLE: &str = "[Desktop Entry]\nName=Spectacle\nActions=FullScreenScreenShot;\n\n\
+        [Desktop Action FullScreenScreenShot]\nExec=spectacle -f\n\n[Desktop Action Other]\nName=x\n";
+
+    #[test]
+    fn launch_and_actions() {
+        assert_eq!(
+            desktop_exec(SPECTACLE, "FullScreenScreenShot"),
+            Some("spectacle -f")
+        );
+        assert_eq!(desktop_exec(SPECTACLE, "_launch"), None);
+        assert_eq!(desktop_exec(SPECTACLE, "Other"), None);
+        assert_eq!(
+            desktop_exec("[Desktop Entry]\nExec=krunner\n", "_launch"),
+            Some("krunner")
+        );
     }
 }

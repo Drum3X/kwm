@@ -199,8 +199,8 @@ impl State {
         if !self.pending_triggers.is_empty()
             && let Some(ga) = &self.globalaccel
         {
-            for desktop in ga.send(std::mem::take(&mut self.pending_triggers)) {
-                self.launch_desktop_file(&desktop);
+            for (desktop, action) in ga.send(std::mem::take(&mut self.pending_triggers)) {
+                self.launch_desktop_file(&desktop, &action);
             }
         }
         if let Some(Some(action)) = action {
