@@ -11,6 +11,7 @@ mod layers;
 mod notice;
 mod outputs;
 mod render;
+mod session;
 mod snapshot;
 mod spawn;
 mod state;
@@ -21,12 +22,12 @@ mod xwayland;
 
 use std::path::PathBuf;
 
-use anyhow::bail;
+use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use kwm_ipc::{Reply, Request};
 use smithay::reexports::{
     calloop::{
-        EventLoop,
+        EventLoop, channel, ping,
         timer::{TimeoutAction, Timer},
     },
     wayland_server::Display,
@@ -64,6 +65,11 @@ struct Cli {
     /// Program to start once the compositor is ready (repeatable).
     #[arg(long = "spawn", value_name = "COMMAND")]
     spawn: Vec<String>,
+
+    /// Run as the compositor of a Plasma session, in place of KWin (started by
+    /// startplasma-kwm through systemd). Implies the tty backend.
+    #[arg(long)]
+    plasma_session: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -216,7 +222,8 @@ fn msg(json: bool, cmd: MsgCmd) -> anyhow::Result<()> {
 }
 
 fn run(cli: Cli) -> anyhow::Result<()> {
-    let backend_kind = cli.backend.unwrap_or_else(|| {
+    let session_backend = cli.plasma_session.then_some(BackendKind::Tty);
+    let backend_kind = cli.backend.or(session_backend).unwrap_or_else(|| {
         let graphical = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"]
             .iter()
             .any(|v| std::env::var_os(v).is_some());
@@ -243,6 +250,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     };
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
+    stop_on_signals(&event_loop)?;
     let display: Display<State> = Display::new()?;
     let mut state = State::new(&mut event_loop, display, config, config_path, backend_kind)?;
     state.config_stamp = state.config_file_stamp();
@@ -274,9 +282,35 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Err(_) => backend_kind != BackendKind::Headless,
     };
     if wanted {
-        state.globalaccel = globalaccel::GlobalAccel::start();
+        let (tx, rx) = channel::channel();
+        event_loop
+            .handle()
+            .insert_source(rx, |event, _, state| {
+                if let channel::Event::Msg(request) = event {
+                    state.session_request(request);
+                }
+            })
+            .map_err(|e| anyhow::anyhow!("session channel: {e}"))?;
+        state.globalaccel = globalaccel::GlobalAccel::start(tx);
     }
     state.setup_xwayland();
+    if cli.plasma_session {
+        let mut vars = vec![
+            (
+                "WAYLAND_DISPLAY",
+                state.socket_name.to_string_lossy().into_owned(),
+            ),
+            (
+                kwm_ipc::SOCKET_ENV,
+                state.ipc_path.to_string_lossy().into_owned(),
+            ),
+        ];
+        if let Some(sat) = &state.satellite {
+            vars.push(("DISPLAY", sat.display_name.clone()));
+        }
+        state.session_bus = Some(session::announce(&vars).context("announcing the session")?);
+        tracing::info!("Plasma session: ready");
+    }
     for cmd in state.config.startup.clone() {
         state.spawn(&cmd);
     }
@@ -295,6 +329,35 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     let result = event_loop.run(None, &mut state, |state| state.after_dispatch());
     let _ = std::fs::remove_file(&state.ipc_path);
     result?;
+    Ok(())
+}
+
+static STOP: std::sync::OnceLock<ping::Ping> = std::sync::OnceLock::new();
+
+extern "C" fn on_stop_signal(_: libc::c_int) {
+    if let Some(p) = STOP.get() {
+        p.ping();
+    }
+}
+
+/// SIGTERM (systemd stopping the session) and SIGINT end kwm cleanly. A handler rather than
+/// a blocked signal mask, so programs kwm starts get the default behaviour.
+fn stop_on_signals(event_loop: &EventLoop<State>) -> anyhow::Result<()> {
+    let (ping, source) = ping::make_ping()?;
+    event_loop
+        .handle()
+        .insert_source(source, |_, _, state| {
+            tracing::info!("asked to stop");
+            state.loop_signal.stop();
+        })
+        .map_err(|e| anyhow::anyhow!("signal source: {e}"))?;
+    let _ = STOP.set(ping);
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        // SAFETY: the handler only reads a OnceLock and writes to an eventfd.
+        unsafe {
+            libc::signal(signal, on_stop_signal as *const () as libc::sighandler_t);
+        }
+    }
     Ok(())
 }
 

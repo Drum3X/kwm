@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Plasma (kwm)
+Comment=Plasma by KDE with the kwm tiling compositor
+Exec=@out@/bin/startplasma-kwm
+TryExec=@out@/bin/startplasma-kwm
+DesktopNames=KDE

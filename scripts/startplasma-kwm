@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Starts a Plasma session with kwm in KWin's place; the login screen's "Plasma (kwm)" runs it.
+# Plasma starts KWin as the systemd user service plasma-kwin_wayland.service. For this session
+# only, a runtime drop-in runs kwm there instead; it is removed when the session ends (and
+# lives under $XDG_RUNTIME_DIR, so a reboot removes it too). The normal Plasma session is
+# left as it is.
+set -u
+here=$(dirname "$(readlink -f "$0")")
+kwm=${KWM:-$here/kwm}
+
+if systemctl --user --quiet is-active plasma-workspace.target plasma-kwin_wayland.service; then
+  echo "startplasma-kwm: a Plasma session is already running for this user; log out of it first" >&2
+  exit 1
+fi
+startplasma=$(command -v startplasma-wayland) || {
+  echo "startplasma-kwm: startplasma-wayland not found; is Plasma 6 installed?" >&2
+  exit 1
+}
+
+dropin=${XDG_RUNTIME_DIR:?}/systemd/user/plasma-kwin_wayland.service.d
+cleanup() {
+  rm -f "$dropin/kwm.conf"
+  rmdir "$dropin" 2>/dev/null
+  systemctl --user daemon-reload
+}
+trap cleanup EXIT
+mkdir -p "$dropin"
+cat >"$dropin/kwm.conf" <<CONF
+[Unit]
+Description=kwm (in place of KWin)
+
+[Service]
+ExecStart=
+ExecStart=$kwm --plasma-session
+Type=dbus
+BusName=org.kde.KWinWrapper
+CONF
+systemctl --user daemon-reload
+
+libexec=$(dirname "$(readlink -f "$startplasma")")/../libexec
+if [[ -x $libexec/plasma-dbus-run-session-if-needed ]]; then
+  "$libexec/plasma-dbus-run-session-if-needed" "$startplasma" &
+else
+  "$startplasma" &
+fi
+plasma=$!
+trap 'kill -TERM $plasma 2>/dev/null' TERM HUP INT
+
+# startplasma waits for the compositor without a time limit; if kwm does not come up, end the
+# session so the login screen comes back instead of a black screen.
+(
+  for _ in $(seq 30); do
+    sleep 1
+    systemctl --user --quiet is-active plasma-kwin_wayland.service && exit 0
+  done
+  echo "startplasma-kwm: kwm did not start; see ~/.local/state/kwm/kwm.log" >&2
+  kill -TERM $plasma
+) &
+watch=$!
+while kill -0 $plasma 2>/dev/null; do
+  wait $plasma
+done
+kill $watch 2>/dev/null

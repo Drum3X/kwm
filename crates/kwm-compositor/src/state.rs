@@ -131,6 +131,11 @@ pub struct State {
     /// Plasma's global shortcut service, when kwm runs it.
     pub globalaccel: Option<crate::globalaccel::GlobalAccel>,
     pub pending_triggers: Vec<kwm_kde::globalaccel::Trigger>,
+    /// Windows asked to close for a logout, while Plasma waits.
+    pub logout: Option<crate::session::Logout>,
+    pub logout_generation: u64,
+    /// Holds org.kde.KWinWrapper when kwm runs a Plasma session.
+    pub session_bus: Option<zbus::blocking::Connection>,
     pub vd: crate::virtual_desktops::VirtualDesktops,
     /// Windows plasmashell gave a role (notifications, applet popups, OSDs): not tiled, kept
     /// where it put them, above the windows on every workspace.
@@ -285,6 +290,9 @@ impl State {
             wm: Default::default(),
             globalaccel: None,
             pending_triggers: Vec::new(),
+            logout: None,
+            logout_generation: 0,
+            session_bus: None,
             vd: Default::default(),
             shell_windows: HashMap::new(),
             shell_focus: None,
@@ -505,6 +513,7 @@ impl State {
     }
 
     pub fn remove_window(&mut self, id: WindowId) {
+        self.window_closed_for_logout(id);
         self.forget_window(id);
         if self.shell_windows.remove(&id).is_some() {
             if self.shell_focus == Some(id) {

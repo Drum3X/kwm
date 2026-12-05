@@ -1016,6 +1016,7 @@ version = "0.0.1"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "async-channel",
  "clap",
  "fontdb",
  "kwm-anim",
@@ -1023,6 +1024,7 @@ dependencies = [
  "kwm-ipc",
  "kwm-kde",
  "kwm-layout",
+ "libc",
  "png",
  "serde",
  "serde_json",

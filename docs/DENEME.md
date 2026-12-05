@@ -574,6 +574,32 @@ Kontrol listesi (Plasma ekrandayken `scripts/plasma-nested`; kwm Plasma'nın iç
 
 Not: kwm penceresi ekranda değilken (başka bir TTY'ye geçince ya da ekran kilitliyken) iç içe kwm çizim yapmaz; o sırada açılan plasmashell paneli getirmeden bekler. Denemeyi Plasma ekrandayken yap.
 
+### 4.5: "Plasma (kwm)" oturumu
+
+- Giriş ekranında (SDDM) "Plasma (kwm)" adında yeni bir oturum var. Bu, tam Plasma oturumu; tek fark, KWin'in yerine kwm çalışması. Panel, bildirimler, ayarlar ve arka plan servisleri, normal Plasma'daki gibi Plasma'nın kendi systemd servisleriyle başlıyor.
+- Nasıl çalışıyor: Plasma, KWin'i `plasma-kwin_wayland.service` adlı systemd servisiyle başlatır. `startplasma-kwm` yalnızca bu oturum için bu servisin yerine kwm'i koyar. Bu ayar `$XDG_RUNTIME_DIR` altında geçici bir dosyadır; oturum bitince silinir. Normal "Plasma (Wayland)" oturumu değişmez.
+- kwm, KWin'in yaptığı gibi ekranın adını (`WAYLAND_DISPLAY`) ve X11 ekranını oturumun geri kalanına bildirir, sonra `org.kde.KWinWrapper` adını alarak "hazırım" der. kwm kapanırsa oturum da biter ve giriş ekranı geri gelir.
+- Çıkış yaparken Plasma, kwm'den bütün pencereleri kapatmasını ister (`org.kde.KWin.Session`). Kapanmayan bir pencere varsa 10 saniye sonra bir bildirim çıkar: "Çıkışı iptal et" ya da "Yine de çık". Seçim yapılmazsa 2 dakika sonra çıkılır. Bu davranış KWin'deki gibidir.
+- kwm, systemd'nin durdurma sinyalinde (SIGTERM) düzgün kapanır.
+- Güvenlik önlemleri: aynı kullanıcı için başka bir Plasma oturumu açıksa `startplasma-kwm` başlamaz. kwm 30 saniye içinde açılmazsa oturumu bitirir, böylece siyah ekranda kalmazsın.
+- Henüz yok:
+  - Ekran kilidi. KWin'in içinde çalışıyor. Meta+L ve boşta kalınca kilitlenme çalışmaz; kapağı kapatınca uyku olur ama kilit olmaz.
+  - Otomatik gizlenen paneller (4.6).
+  - Ekran ayarları sayfası (kscreen). Ekranlar `~/.config/kwm/config.toml` içindeki `[outputs]` ile ayarlanır.
+
+Kontrol listesi (gerçek oturum: önce normal Plasma'dan çık, giriş ekranında oturum seçiminden "Plasma (kwm)"i seç):
+
+1. Giriş yap: Plasma'nın açılış ekranı, sonra panel ve duvar kâğıdı gelmeli. Pencereler kwm'in düzeniyle döşenmeli.
+2. Yalnızca Meta'ya basıp bırak: başlatıcı açılmalı. Alt+F1 de aynısını yapmalı.
+3. Ses ve parlaklık tuşları çalışmalı, ekranda OSD görünmeli.
+4. Ctrl+Alt+T gibi Plasma'da tanımlı bir kısayol programı açmalı.
+5. Görev çubuğu, Pager, bildirimler ve sistem tepsisi çalışmalı. Wi-Fi, ses ve pil simgeleri açılmalı.
+6. Kate'te kaydedilmemiş bir belge bırak ve başlatıcıdan "Oturumu Kapat"ı seç. Kate "kaydet?" diye sormalı; 10 saniye sonra kwm'in bildirimi çıkmalı. "Çıkışı iptal et"e basınca oturum açık kalmalı.
+7. Kate'i kapatıp yeniden "Oturumu Kapat": giriş ekranı gelmeli.
+8. Sonra "Plasma (Wayland)" ile giriş yap: normal Plasma, KWin'le eskisi gibi açılmalı.
+
+Bir şey ters giderse: kwm'in kaydı `~/.local/state/kwm/kwm.log`, oturumun kaydı `journalctl --user -b`. Ctrl+Alt+F3 ile TTY3'e geçip `loginctl terminate-user $USER` komutu oturumu kapatır.
+
 ## Bir sorun görünce
 
 kwm'i ayrıntılı kayıtla başlatırsan, sorun olduğunda hangi tuşların geldiği ve hangi kısayolun çalıştığı bir dosyaya yazılır:

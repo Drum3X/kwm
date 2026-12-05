@@ -71,9 +71,17 @@
             cargoExtraArgs = "--locked --bin kwm";
             # X11 programs: kwm starts this xwayland-satellite when the first one opens.
             KWM_XWAYLAND_SATELLITE = "${pkgs.xwayland-satellite}/bin/xwayland-satellite";
+            # The login screen's "Plasma (kwm)" session.
+            postInstall = ''
+              install -Dm755 ${./scripts/startplasma-kwm} $out/bin/startplasma-kwm
+              sed -i "1s|.*|#!${pkgs.runtimeShell}|" $out/bin/startplasma-kwm
+              install -Dm644 ${./data/plasma-kwm.desktop} $out/share/wayland-sessions/plasma-kwm.desktop
+              substituteInPlace $out/share/wayland-sessions/plasma-kwm.desktop --subst-var out
+            '';
             postFixup = ''
               patchelf --add-rpath ${libPath} $out/bin/kwm
             '';
+            passthru.providedSessions = [ "plasma-kwm" ];
             meta = {
               description = "Tiling Wayland compositor for KDE Plasma";
               license = pkgs.lib.licenses.gpl3Plus;
@@ -86,6 +94,29 @@
       packages = forAll (pkgs: {
         default = kwmFor pkgs;
       });
+
+      # programs.kwm.enable = true adds "Plasma (kwm)" to the login screen; Plasma 6 must be on.
+      nixosModules.default =
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
+        {
+          options.programs.kwm = {
+            enable = lib.mkEnableOption "the kwm compositor and its Plasma session";
+            package = lib.mkOption {
+              type = lib.types.package;
+              default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+              description = "The kwm package.";
+            };
+          };
+          config = lib.mkIf config.programs.kwm.enable {
+            environment.systemPackages = [ config.programs.kwm.package ];
+            services.displayManager.sessionPackages = [ config.programs.kwm.package ];
+          };
+        };
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {

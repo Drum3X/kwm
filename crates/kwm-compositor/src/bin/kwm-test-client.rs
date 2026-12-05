@@ -1,8 +1,9 @@
 //! A Wayland window filled with one colour, redrawn at whatever size the compositor asks for.
 //! Usage: kwm-test-client [--app-id ID] [--title TITLE] [--color RRGGBB] [--popup RRGGBB]
-//!   [--fixed WxH]
+//!   [--fixed WxH] [--ignore-close]
 //! `--fixed WxH` asks for exactly that size (equal minimum and maximum), like a fixed-size dialog.
 //! `--popup` opens a 200x100 popup of that colour just past the right edge of the window.
+//! `--ignore-close` keeps the window open when the compositor asks it to close.
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -29,6 +30,7 @@ use smithay_client_toolkit::{
 };
 
 struct App {
+    ignore_close: bool,
     registry: RegistryState,
     outputs: OutputState,
     shm: Shm,
@@ -49,8 +51,13 @@ fn main() {
     let mut color = 0xff_80_80_80u32;
     let mut popup_color = None;
     let mut fixed: Option<(u32, u32)> = None;
+    let mut ignore_close = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--ignore-close" {
+            ignore_close = true;
+            continue;
+        }
         let value = args.next().unwrap_or_default();
         match arg.as_str() {
             "--app-id" => app_id = value,
@@ -87,6 +94,7 @@ fn main() {
 
     let pool = SlotPool::new(64 * 64 * 4, &shm).expect("shm pool");
     let mut app = App {
+        ignore_close,
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         shm,
@@ -158,7 +166,7 @@ impl App {
 
 impl WindowHandler for App {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
-        self.exit = true;
+        self.exit = !self.ignore_close;
     }
 
     fn configure(

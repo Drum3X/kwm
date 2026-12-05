@@ -427,7 +427,9 @@ fn timestamp() -> i64 {
 impl GlobalAccel {
     /// Takes org.kde.kglobalaccel on the session bus, unless something (KWin in a running
     /// Plasma session) already has it.
-    pub fn start() -> Option<Self> {
+    pub fn start(
+        session: smithay::reexports::calloop::channel::Sender<crate::session::Request>,
+    ) -> Option<Self> {
         let path = kglobalshortcutsrc();
         let registry: Shared = Arc::new(Mutex::new(Registry::load(&path)));
         let conn_cell = Arc::new(std::sync::OnceLock::new());
@@ -442,6 +444,7 @@ impl GlobalAccel {
         let conn = zbus::blocking::connection::Builder::session()
             .and_then(|b| b.serve_at("/kglobalaccel", service))
             .and_then(|b| b.serve_at("/KWin", kwin))
+            .and_then(|b| b.serve_at("/Session", crate::session::SessionObject { tx: session }))
             .and_then(|b| b.build());
         let conn = match conn {
             Ok(c) => c,
